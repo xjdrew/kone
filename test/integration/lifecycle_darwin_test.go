@@ -109,7 +109,7 @@ func darwinSystemConfig(t *testing.T, stack string) *kone.KoneConfig {
 	cfg.Core.AutoRoute = false
 	cfg.Core.AutoRoute6 = false
 	cfg.Core.IPv6Network = ""
-	cfg.DNS.System = false
+	cfg.DNS.Mode = ""
 	cfg.DNS.Servers = []string{"127.0.0.1:5353"}
 	cfg.DNS.ListenPort = darwinDNSPort(t)
 	require.NoError(t, cfg.Validate())
@@ -137,7 +137,7 @@ func darwinCreate(t *testing.T, cfg *kone.KoneConfig, options ...kone.Option) *k
 	t.Helper()
 	require.False(t, cfg.Core.AutoRoute)
 	require.False(t, cfg.Core.AutoRoute6)
-	require.False(t, cfg.DNS.System)
+	require.False(t, cfg.DNS.SystemEnabled())
 	one, err := kone.FromConfig(cfg, options...)
 	require.NoError(t, err)
 	require.NoError(t, one.SetCaptureRecorder(func(name string, index int) error {

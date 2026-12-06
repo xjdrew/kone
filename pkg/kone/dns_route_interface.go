@@ -5,7 +5,7 @@ import (
 	"net/netip"
 )
 
-func (d *Dns) resolverInterface(key, server string) string {
+func (d *DNS) resolverInterface(key, server string) string {
 	host, _, _ := net.SplitHostPort(server)
 	if ip, err := netip.ParseAddr(host); err == nil && ip.IsLoopback() {
 		return "loopback"

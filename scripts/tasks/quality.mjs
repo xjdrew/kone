@@ -3,7 +3,9 @@ import { ensureFrontend, ensureWebDependencies, main } from "./common.mjs";
 import { showHelp } from "./help.mjs";
 
 export async function quality(ctx, mode = "quick") {
-  const ci = (...recipes) => ctx.run("just", ["ci", ...recipes]);
+  const ci = (...recipes) => {
+    for (const recipe of recipes) ctx.run("just", ["ci", recipe]);
+  };
   const module = join(ctx.taskRoot, "scripts/ci/justfile");
   switch (mode) {
     case "quick":

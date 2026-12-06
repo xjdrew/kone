@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func expireRealResolution(t *testing.T, one *One, table *DnsTable, host string) {
+func expireRealResolution(t *testing.T, one *One, table *DNSTable, host string) {
 	t.Helper()
 	table.recordsLock.Lock()
 	table.records[host].resolvedExpires = time.Time{}
@@ -106,7 +106,7 @@ func TestDNSRealResolutionExpiryReevaluatesPolicyAndKeepsMappings(t *testing.T) 
 				require.Equal(t, newIP, updated.RealIP.String())
 				require.Equal(t, oldIP, oldRecord.RealIP.String(), "old record snapshots retain their own real DNS answer")
 				require.Equal(t, "office", oldFlow.outbound, "an established flow retains its chosen route")
-				require.Equal(t, "rotating.example:443", oldFlow.address)
+				require.Equal(t, net.JoinHostPort(oldIP, "443"), oldFlow.address)
 				require.Equal(t, int32(2), queries.Load())
 			})
 		}
@@ -127,7 +127,7 @@ func TestDirectFlowRealAddressExpiresWithoutChangingExistingTarget(t *testing.T)
 	upstream := startDNSListeners(t, handler, handler)
 	one := dnsEngine(t, upstream)
 	record := one.dnsTable.Set("direct.example", BuiltinDirect)
-	one.dnsTable.SetRealIP(record.Hostname, &dns.Msg{Answer: []dns.RR{&dns.A{Hdr: dns.RR_Header{Ttl: 60}, A: net.ParseIP("192.0.2.10")}}})
+	one.dnsTable.SetRealIP(record.Hostname, layeredAnswer(record.Hostname, "192.0.2.10"))
 	destination := M.SocksaddrFromNet(&net.TCPAddr{IP: record.IP, Port: 443})
 	old, err := one.flows.resolveDestination(context.Background(), one.policy.Load(), destination, false, nil)
 	require.NoError(t, err)

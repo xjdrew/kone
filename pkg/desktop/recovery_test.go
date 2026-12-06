@@ -30,7 +30,7 @@ func TestDNSRecoveryHelperIsSingleUseAndNeverStartsCapture(t *testing.T) {
 	require.Equal(t, int32(1), calls.Load())
 	require.Nil(t, s.engine)
 	require.Error(t, s.RecoverDNS(request, &Empty{}))
-	require.Error(t, s.Start(StartRequest{}, &Empty{}))
+	require.Error(t, s.start(StartRequest{}))
 	for _, id := range []string{"", strings.Repeat("a", 31), strings.Repeat("A", 32), "../" + strings.Repeat("a", 29)} {
 		require.Error(t, (&helperService{}).RecoverDNS(RecoverDNSRequest{ID: id, Deadline: time.Now().Add(time.Second)}, &Empty{}))
 	}

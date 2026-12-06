@@ -12,13 +12,13 @@ func TestManagementDNSDefaultKeepsCapturePausedAndPreservesSavedGateMode(t *test
 	var starts atomic.Int32
 	options := Options{Directory: t.TempDir(), Factory: func(*kone.KoneConfig) (Engine, error) { starts.Add(1); return newMemoryEngine(), nil }}
 	c := testController(t, options)
-	require.Equal(t, kone.SupportsSystemDNS(), c.doc.Config.DNS.System)
+	require.Equal(t, kone.SupportsSystemDNS(), c.doc.Config.DNS.SystemEnabled())
 	require.Equal(t, "paused", c.State().State)
 	require.True(t, c.doc.Inbound.Enabled)
 	require.Zero(t, starts.Load(), "initializing management never starts system DNS or capture")
 	request := currentRequest(c)
 	config := *c.doc.Config
-	config.DNS.System = false
+	config.DNS.Mode = ""
 	config.DNS.Mode = "gate"
 	config.DNS.ListenAddress = "192.0.2.10"
 	request.Config = jsonConfig(&config)

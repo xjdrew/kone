@@ -25,7 +25,7 @@ type NetworkEngine interface {
 	ReloadVersion(*kone.KoneConfig, uint64) error
 	SetCaptureRecorder(func(string, int) error) error
 	CaptureDeviceIdentity() (string, int, bool)
-	TrafficData(kone.TrafficQuery, kone.SankeyOptions) (kone.TrafficSnapshot, kone.SankeySnapshot, error)
+	TrafficData(kone.TrafficQuery) (kone.TrafficSnapshot, error)
 	FlowRecord(string) (kone.FlowRecord, bool, error)
 	DNSData() (kone.DNSRuntimeStatus, []kone.DNSQueryEvent, error)
 	ClearObservation() error
@@ -52,7 +52,6 @@ type GeoIPRequest struct {
 type ProbeRequest struct {
 	ID               string
 	Outbound, Target string
-	TLS              bool
 	Options          kone.DiagnosticOptions
 	TimeoutMS        int64
 	ExpectedVersion  uint64
@@ -74,14 +73,6 @@ type FinishedEvent struct {
 	Error        string
 	LogsDegraded bool
 }
-type TrafficRequest struct {
-	Query   kone.TrafficQuery
-	Options kone.SankeyOptions
-}
-type TrafficReply struct {
-	Traffic kone.TrafficSnapshot
-	Sankey  kone.SankeySnapshot
-}
 type FlowReply struct {
 	Record kone.FlowRecord
 	Found  bool
@@ -91,8 +82,7 @@ type DNSReply struct {
 	Queries []kone.DNSQueryEvent
 }
 type StopReply struct {
-	Traffic      TrafficReply
-	Cumulative   kone.SankeySnapshot
+	Traffic      kone.TrafficSnapshot
 	DNS          DNSReply
 	Identity     DeviceIdentity
 	LogsDegraded bool
@@ -157,15 +147,7 @@ func helperErrorCode(err error) string {
 	return ""
 }
 
-func (s *helperService) Start(request StartRequest, _ *Empty) error {
-	if err := s.start(request); err != nil {
-		return errors.New(helperError(err))
-	}
-	return nil
-}
-
-// StartDetailed preserves structured startup failures across RPC. Start remains
-// available to older parents, which still receive a redacted RPC error.
+// StartDetailed preserves structured startup failures across RPC.
 func (s *helperService) StartDetailed(request StartRequest, reply *StartReply) error {
 	err := s.start(request)
 	reply.Error, reply.Code = helperError(err), helperErrorCode(err)
@@ -299,12 +281,12 @@ func (s *helperService) Reload(request StartRequest, _ *Empty) error {
 	}
 	return nil
 }
-func (s *helperService) Traffic(request TrafficRequest, reply *TrafficReply) error {
+func (s *helperService) Traffic(query kone.TrafficQuery, reply *kone.TrafficSnapshot) error {
 	engine, err := s.current()
 	if err != nil {
 		return err
 	}
-	reply.Traffic, reply.Sankey, err = engine.TrafficData(request.Query, request.Options)
+	*reply, err = engine.TrafficData(query)
 	return err
 }
 func (s *helperService) Flow(id string, reply *FlowReply) error {
@@ -412,24 +394,7 @@ func (s *helperService) GeoIPRollback(version uint64, _ *Empty) error {
 }
 
 type diagnosticOwner interface {
-	ProbeDiagnosticVersion(context.Context, string, string, bool, uint64) (kone.DiagnosticResult, error)
-}
-
-// Keep a distinct RPC method for UDP. Older helpers ignore unknown gob fields
-// in ProbeRequest; sending them an Options-only UDP request could run TCP.
-func (s *helperService) ProbeUDP(request ProbeRequest, reply *kone.DiagnosticResult) error {
-	if request.Options.Protocol != "udp" {
-		return errors.New("UDP diagnostic RPC requires protocol udp")
-	}
-	return s.Probe(request, reply)
-}
-
-// A separate RPC prevents older helpers from treating a DNS query as TCP.
-func (s *helperService) ProbeDNS(request ProbeRequest, reply *kone.DiagnosticResult) error {
-	if request.Options.Protocol != "dns" {
-		return errors.New("DNS diagnostic RPC requires protocol dns")
-	}
-	return s.Probe(request, reply)
+	ProbeDiagnosticRequestVersion(context.Context, string, string, kone.DiagnosticOptions, uint64) (kone.DiagnosticResult, error)
 }
 
 func (s *helperService) Probe(request ProbeRequest, reply *kone.DiagnosticResult) error {
@@ -437,9 +402,6 @@ func (s *helperService) Probe(request ProbeRequest, reply *kone.DiagnosticResult
 		return errors.New("invalid diagnostic request identity")
 	}
 	options := request.Options
-	if options.Protocol == "" {
-		options.TLS = request.TLS
-	}
 	options, err := options.Normalize()
 	if err != nil {
 		return err
@@ -511,17 +473,7 @@ func (s *helperService) Probe(request ProbeRequest, reply *kone.DiagnosticResult
 		progress := helperProbeProgress{client: s.events, id: request.ID, slots: slots}
 		ctx = kone.WithDiagnosticProgress(ctx, func(result kone.DiagnosticResult) { progress.publish(ctx, result) })
 	}
-	if options.Protocol != "tcp" {
-		udpOwner, ok := engine.(interface {
-			ProbeDiagnosticRequestVersion(context.Context, string, string, kone.DiagnosticOptions, uint64) (kone.DiagnosticResult, error)
-		})
-		if !ok {
-			return errors.New("helper engine UDP diagnostics are unavailable")
-		}
-		*reply, err = udpOwner.ProbeDiagnosticRequestVersion(ctx, request.Outbound, request.Target, options, request.ExpectedVersion)
-	} else {
-		*reply, err = owner.ProbeDiagnosticVersion(ctx, request.Outbound, request.Target, options.TLS, request.ExpectedVersion)
-	}
+	*reply, err = owner.ProbeDiagnosticRequestVersion(ctx, request.Outbound, request.Target, options, request.ExpectedVersion)
 	if err != nil {
 		return errors.New(helperError(err))
 	}
@@ -583,11 +535,7 @@ func (s *helperService) Stop(_ Empty, reply *StopReply) error {
 		return errors.New(helperError(err))
 	}
 	query := kone.TrafficQuery{Limit: 500}
-	reply.Traffic.Traffic, reply.Traffic.Sankey, err = engine.TrafficData(query, kone.SankeyOptions{Window: time.Second, Metric: "total"})
-	if err != nil {
-		return err
-	}
-	_, reply.Cumulative, err = engine.TrafficData(query, kone.SankeyOptions{Metric: "cumulative"})
+	reply.Traffic, err = engine.TrafficData(query)
 	if err != nil {
 		return err
 	}

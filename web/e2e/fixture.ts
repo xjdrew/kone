@@ -33,7 +33,6 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
     readiness: {
       ready: true,
       direct_only: false,
-      direct_only_confirmed: true,
       checks: [],
       blockers: [],
       warnings: [],

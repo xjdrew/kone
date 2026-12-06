@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/xjdrew/kone/pkg/proxy"
@@ -134,17 +135,61 @@ func (p *Outbounds) DialUDPContext(ctx context.Context, name, addr string) (net.
 	return p.entries[target].proxy.DialUDPContextVia(ctx, addr, p.dial)
 }
 
-func NewOutbounds(config []OutboundConfig) (*Outbounds, error) {
-	if _, err := validateOutbounds(config); err != nil {
+func NewOutbounds(config []OutboundConfig) (*Outbounds, error) { return compileOutbounds(config) }
+
+func validateOutbounds(config []OutboundConfig) (map[string]OutboundType, error) {
+	outbounds, err := compileOutbounds(config)
+	if err != nil {
 		return nil, err
 	}
+	types := make(map[string]OutboundType, len(outbounds.entries))
+	for name, entry := range outbounds.entries {
+		types[name] = entry.kind
+	}
+	return types, nil
+}
+
+func compileOutbounds(config []OutboundConfig) (*Outbounds, error) {
+	ids := map[string]bool{}
+	types := builtinOutbounds()
 	p := &Outbounds{entries: make(map[string]configuredOutbound, len(config)+2), dial: proxy.Direct.DialContext}
-	for name, kind := range builtinOutbounds() {
+	for name, kind := range types {
 		p.entries[name] = configuredOutbound{kind: kind}
 	}
-	for _, o := range config {
-		dialer, _ := proxy.FromUrl(o.URL) // validated above; never log credentials
-		slog.Debug("Proxy configured", "outbound", o.Name, "scheme", dialer.Url.Scheme, "endpoint", dialer.Url.Host)
+	for i, o := range config {
+		if o.ID != "" {
+			if ids[o.ID] || len(o.ID) > 128 || strings.ContainsAny(o.ID, "\x00\r\n\t ") {
+				return nil, fmt.Errorf("outbounds[%d]: id must be unique and contain no whitespace or control characters", i+1)
+			}
+			ids[o.ID] = true
+		}
+		fail := func(reason string) error { return fmt.Errorf("outbounds[%d]: %s", i+1, reason) }
+		if o.Name == "" || strings.TrimSpace(o.Name) != o.Name || strings.ContainsAny(o.Name, "\x00\r\n\t") {
+			return nil, fail("name must be nonempty with no surrounding whitespace or control characters")
+		}
+		for name := range builtinOutbounds() {
+			if strings.EqualFold(o.Name, name) {
+				return nil, fail("name is reserved for built-in outbound " + name)
+			}
+		}
+		if _, exists := types[o.Name]; exists {
+			return nil, fail("duplicate outbound name " + o.Name)
+		}
+		dialer, err := proxy.FromURL(o.URL)
+		if err != nil {
+			return nil, fail("invalid proxy URL (expected http, https, socks5 or ss with a host and optional port)")
+		}
+		// Keep fallback targets terminal: never recurse through another
+		// unsupported proxy or a cycle.
+		if o.UDPFallback != "" && o.UDPFallback != BuiltinDirect && o.UDPFallback != BuiltinReject {
+			return nil, fail("udp-fallback must be direct or reject")
+		}
+		if o.CheckTarget != "" {
+			if _, err := NormalizeConnectionTarget(o.CheckTarget); err != nil {
+				return nil, fail("check-target requires a valid domain/IP and an optional port (default 80)")
+			}
+		}
+		types[o.Name] = OutboundProxy
 		p.entries[o.Name] = configuredOutbound{kind: OutboundProxy, proxy: dialer, udpFallback: o.UDPFallback, disabled: !o.IsEnabled(), id: o.ID}
 	}
 	return p, nil
@@ -156,7 +201,7 @@ func (p *Outbounds) bypassEndpoints(rule *Rule) {
 			// The proxy's transport bypasses capture through its bound dialer.
 			// Bootstrap DNS needs real addresses; unrelated business connections
 			// to this host still follow the user's ordered routing rules.
-			rule.endpointDNS[normalizeDomain(entry.proxy.Url.Hostname())] = true
+			rule.endpointDNS[normalizeDomain(entry.proxy.URL.Hostname())] = true
 		}
 	}
 }

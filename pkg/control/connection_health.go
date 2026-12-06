@@ -1,47 +1,35 @@
 package control
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"github.com/xjdrew/kone/pkg/kone"
 	"net/http"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/xjdrew/kone/pkg/connectionhealth"
+	"github.com/xjdrew/kone/pkg/kone"
 )
 
 var errHealthRuleConflict = errors.New("an existing manual rule conflicts with this selection")
 
 type connectionHealthOwner interface {
-	HealthData(kone.HealthQuery) (kone.HealthState, error)
-	HealthAction(kone.HealthAction) (kone.HealthIncident, error)
+	HealthData(connectionhealth.Query) (connectionhealth.State, error)
+	HealthAction(connectionhealth.Action) (connectionhealth.Incident, error)
 }
 
 func (c *Controller) healthArchivePath() string {
 	return filepath.Join(c.directory, "connection-health.json")
 }
-func (c *Controller) archivedHealth() (kone.HealthState, error) {
+func (c *Controller) archivedHealth() (connectionhealth.State, error) {
 	c.healthArchiveMu.Lock()
 	defer c.healthArchiveMu.Unlock()
 	return c.readArchivedHealth()
 }
-func (c *Controller) readArchivedHealth() (kone.HealthState, error) {
-	state := kone.HealthState{Status: "paused", Entries: []kone.HealthIncident{}}
-	data, err := os.ReadFile(c.healthArchivePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return state, nil
-	}
-	if err != nil {
-		return state, err
-	}
-	err = json.Unmarshal(data, &state)
-	state.Status = "paused"
-	return state, err
+func (c *Controller) readArchivedHealth() (connectionhealth.State, error) {
+	return connectionhealth.Read(c.healthArchivePath())
 }
 func (c *Controller) mirrorConnectionHealth(ctx context.Context) {
 	timer := time.NewTicker(2 * time.Second)
@@ -58,33 +46,22 @@ func (c *Controller) mirrorConnectionHealth(ctx context.Context) {
 			if !ok || !running {
 				continue
 			}
-			state, err := owner.HealthData(kone.HealthQuery{Limit: 100})
-			if err != nil {
-				continue
-			}
-			for offset := len(state.Entries); offset < state.Total; offset += 100 {
-				next, e := owner.HealthData(kone.HealthQuery{Offset: offset, Limit: 100})
-				if e != nil {
-					err = e
-					break
-				}
-				state.Entries = append(state.Entries, next.Entries...)
-			}
+			state, err := owner.HealthData(connectionhealth.Query{Full: true})
 			if err != nil {
 				continue
 			}
 			// Acknowledgements made while paused remain authoritative for that incident
 			// generation. New failures have a different generation and are not suppressed.
 			archived, _ := c.archivedHealth()
-			acknowledged := map[string]kone.HealthIncident{}
+			acknowledged := map[string]connectionhealth.Incident{}
 			for _, old := range archived.Entries {
 				if old.Resolution == "user" {
 					acknowledged[old.Domain+"\x00"+old.Scope] = old
 				}
 			}
 			for i, entry := range state.Entries {
-				if old, exists := acknowledged[entry.Domain+"\x00"+entry.Scope]; exists && old.Generation == entry.Generation && entry.Status == "attention" {
-					if _, err := owner.HealthAction(kone.HealthAction{Action: "rule_applied", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation}); err == nil {
+				if old, exists := acknowledged[entry.Domain+"\x00"+entry.Scope]; exists && old.ID == entry.ID && old.Generation == entry.Generation && entry.Status == "attention" {
+					if _, err := owner.HealthAction(connectionhealth.Action{Action: "handled", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation}); err == nil {
 						state.Entries[i] = old
 					}
 				}
@@ -111,24 +88,14 @@ func (c *Controller) connectionHealthRoute(w http.ResponseWriter, r *http.Reques
 		if limit < 1 || limit > 100 {
 			limit = 100
 		}
-		var state kone.HealthState
+		var state connectionhealth.State
 		var err error
 		if ok && running {
-			state, err = owner.HealthData(kone.HealthQuery{Offset: offset, Limit: limit, Status: r.URL.Query().Get("status"), Search: r.URL.Query().Get("search")})
+			state, err = owner.HealthData(connectionhealth.Query{Offset: offset, Limit: limit, Status: r.URL.Query().Get("status"), Search: r.URL.Query().Get("search")})
 		} else {
 			state, err = c.archivedHealth()
 			state.AutoEnabled = current.Config.Policy.Smart.AutoEnabled
-			filtered := []kone.HealthIncident{}
-			status, search := r.URL.Query().Get("status"), strings.ToLower(r.URL.Query().Get("search"))
-			for _, e := range state.Entries {
-				if (status == "" || status == "all" || e.Status == status || status == "history" && len(e.Transitions) > 0) && strings.Contains(e.Domain, search) {
-					filtered = append(filtered, e)
-				}
-			}
-			state.Entries = filtered
-			state.Total = len(state.Entries)
-			offset = min(offset, state.Total)
-			state.Entries = state.Entries[offset:min(offset+limit, state.Total)]
+			state = connectionhealth.Project(state, connectionhealth.Query{Offset: offset, Limit: limit, Status: r.URL.Query().Get("status"), Search: r.URL.Query().Get("search")})
 		}
 		if err != nil {
 			apiError(w, 503, "health_unavailable", "Connection health state could not be read; preserve the state files")
@@ -140,10 +107,14 @@ func (c *Controller) connectionHealthRoute(w http.ResponseWriter, r *http.Reques
 		if archiveError != "" {
 			state.Error = archiveError
 		}
+		state.Entries = jsonArray(state.Entries)
+		for i := range state.Entries {
+			state.Entries[i].Results = jsonArray(state.Entries[i].Results)
+		}
 		writeJSON(w, 200, state)
 		return
 	}
-	var action kone.HealthAction
+	var action connectionhealth.Action
 	if err := readJSON(w, r, &action); err != nil {
 		apiError(w, 400, "request", err.Error())
 		return
@@ -165,11 +136,13 @@ func (c *Controller) connectionHealthRoute(w http.ResponseWriter, r *http.Reques
 		found := false
 		for i, e := range state.Entries {
 			if e.Domain == action.Domain && e.Scope == action.Scope && e.Generation == action.Generation {
-				state.Entries[i].Status = "history"
-				state.Entries[i].Resolution = "user"
-				state.Entries[i].ResolutionRevision++
-				state.Entries[i].ClosedAt = time.Now()
-				state.Entries[i].Transitions = append(state.Entries[i].Transitions, kone.HealthTransition{Generation: e.Generation, Resolution: "user", Time: state.Entries[i].ClosedAt})
+				resolved, resolveErr := connectionhealth.Resolved(e, action.Generation, "user", c.now())
+				if resolveErr != nil {
+					apiError(w, 409, "health_stale", resolveErr.Error())
+					return
+				}
+				state.Entries[i] = resolved
+				state.Revision++
 				found = true
 			}
 		}
@@ -218,12 +191,12 @@ func (c *Controller) connectionHealthRoute(w http.ResponseWriter, r *http.Reques
 		apiError(w, 409, "version_conflict", err.Error())
 		return
 	}
-	if saved["applied"] == true && (saved["apply_error"] == nil || saved["apply_error"] == "") {
-		_, _ = owner.HealthAction(kone.HealthAction{Action: "rule_applied", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation})
+	if saved.applied && saved.applyError == "" {
+		_, _ = owner.HealthAction(connectionhealth.Action{Action: "rule_applied", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation})
 	}
-	writeJSON(w, 200, saved)
+	writeJSON(w, 200, saved.response())
 }
-func healthRuleSave(current Document, entry kone.HealthIncident) (SaveRequest, error) {
+func healthRuleSave(current Document, entry connectionhealth.Incident) (SaveRequest, error) {
 	cfg := cloneDocument(current).Config
 	if len(entry.Suggestions) == 0 {
 		return SaveRequest{}, errors.New("no verified scope to pin")
@@ -272,43 +245,20 @@ func (c *Controller) snapshotConnectionHealth(engine Engine) {
 	if !ok {
 		return
 	}
-	state, err := owner.HealthData(kone.HealthQuery{Limit: 100})
+	state, err := owner.HealthData(connectionhealth.Query{Full: true})
 	if err != nil {
 		return
-	}
-	for offset := len(state.Entries); offset < state.Total; offset += 100 {
-		part, e := owner.HealthData(kone.HealthQuery{Offset: offset, Limit: 100})
-		if e != nil {
-			return
-		}
-		state.Entries = append(state.Entries, part.Entries...)
 	}
 	_ = c.saveHealthArchive(state)
 }
 
-func (c *Controller) saveHealthArchive(state kone.HealthState) error {
+func (c *Controller) saveHealthArchive(state connectionhealth.State) error {
 	c.healthArchiveMu.Lock()
 	defer c.healthArchiveMu.Unlock()
-	old, _ := c.readArchivedHealth()
-	acknowledged := map[string]kone.HealthIncident{}
-	for _, previous := range old.Entries {
-		if previous.Resolution == "user" {
-			acknowledged[previous.Domain+"\x00"+previous.Scope] = previous
-		}
-	}
-	for i, e := range state.Entries {
-		if previous, exists := acknowledged[e.Domain+"\x00"+e.Scope]; exists && e.Generation == previous.Generation {
-			state.Entries[i].Status = previous.Status
-			state.Entries[i].Resolution = previous.Resolution
-			state.Entries[i].ClosedAt = previous.ClosedAt
-		}
-	}
-	data, err := json.Marshal(state)
+	old, err := c.readArchivedHealth()
 	if err == nil {
-		previous, _ := os.ReadFile(c.healthArchivePath())
-		if !bytes.Equal(previous, data) {
-			err = atomicWrite(c.healthArchivePath(), data)
-		}
+		state = connectionhealth.MergeAcknowledgements(state, old)
+		err = connectionhealth.Save(c.healthArchivePath(), state)
 	}
 	c.mu.Lock()
 	if err != nil {

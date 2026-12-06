@@ -8,7 +8,7 @@ import (
 )
 
 func TestDNSPoolAddressBoundariesAndReuse(t *testing.T) {
-	pool := NewDnsIPPool(netip.MustParsePrefix("192.0.2.1/29"))
+	pool := NewDNSIPPool(netip.MustParsePrefix("192.0.2.1/29"))
 	pool.reserve(netip.MustParseAddr("192.0.2.2"))
 	seen := map[netip.Addr]bool{}
 	for range 4 {
@@ -30,19 +30,19 @@ func TestDNSPoolAddressBoundariesAndReuse(t *testing.T) {
 	pool.Release(released)
 	require.Equal(t, released, pool.Alloc("again"))
 	for _, prefix := range []netip.Prefix{{}, netip.MustParsePrefix("::/64"), netip.MustParsePrefix("192.0.2.1/31")} {
-		empty := NewDnsIPPool(prefix)
+		empty := NewDNSIPPool(prefix)
 		require.Zero(t, empty.Capacity())
 		require.False(t, empty.Alloc("none").IsValid())
 	}
-	require.Equal(t, DnsIPPoolMaxSpace, NewDnsIPPool(netip.MustParsePrefix("10.0.0.1/8")).Capacity())
+	require.Equal(t, DNSIPPoolMaxSpace, NewDNSIPPool(netip.MustParsePrefix("10.0.0.1/8")).Capacity())
 }
 
 func TestIPv6PoolSupportsStandardPrefixesWithBoundedAllocation(t *testing.T) {
 	for _, value := range []string{"fd00::1/8", "fd00:10:192::1/64", "fc00::1/7", "fd00::1/121", "fd00::1/126"} {
 		prefix := netip.MustParsePrefix(value)
-		pool := NewDnsIPPool(prefix)
+		pool := NewDNSIPPool(prefix)
 		pool.reserve(prefix.Addr().Next())
-		require.LessOrEqual(t, pool.Capacity(), DnsIPPoolMaxSpace)
+		require.LessOrEqual(t, pool.Capacity(), DNSIPPoolMaxSpace)
 		require.Positive(t, pool.Capacity())
 		address := pool.Alloc("google.com")
 		require.True(t, address.Is6(), value)

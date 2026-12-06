@@ -23,7 +23,7 @@ func TestDomainDNSPolicyDoesNotLeakAAAAWithoutIPv6Capture(t *testing.T) {
 				queries.Add(1)
 				reply := new(dns.Msg)
 				reply.SetReply(request)
-				reply.Answer = []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Name: request.Question[0].Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60}, AAAA: net.ParseIP("2001:db8::9")}}
+				reply = testDNSAnswer(request)
 				w.WriteMsg(reply)
 			})
 			upstream := startDNSListeners(t, handler, handler)
@@ -57,7 +57,7 @@ func TestDomainDNSPolicyDoesNotLeakAAAAWithoutIPv6Capture(t *testing.T) {
 					require.Empty(t, reply.Answer, "NODATA lets the client use its A/Fake-IP path")
 					require.Empty(t, reply.Ns)
 					require.Empty(t, reply.Extra, "no real address may escape through additional records")
-					require.Equal(t, "ipv6-policy", one.DNSQueries()[0].Cache)
+					require.Empty(t, one.DNSQueries()[0].VirtualAddresses)
 				}
 				request.Question[0].Qtype = dns.TypeA
 				reply, err = one.dns.HandleQuery(t.Context(), request, "tcp", "client")
@@ -70,14 +70,15 @@ func TestDomainDNSPolicyDoesNotLeakAAAAWithoutIPv6Capture(t *testing.T) {
 			reply, err := one.dns.HandleQuery(t.Context(), request, "tcp", "client")
 			require.NoError(t, err)
 			require.Equal(t, dns.RcodeRefused, reply.Rcode)
-			require.Zero(t, queries.Load(), "selected proxy/reject policy needs no speculative upstream lookup")
+			before := queries.Load()
+			require.Positive(t, before, "non-reject domains require actual address evidence")
 			for _, name := range []string{"direct.example", "proxy-endpoint.example"} {
 				request.SetQuestion(dns.Fqdn(name), dns.TypeAAAA)
 				reply, err = one.dns.HandleQuery(t.Context(), request, "udp", "client")
 				require.NoError(t, err)
 				require.Equal(t, []string{"2001:db8::9"}, dnsAddresses(reply), "direct names and protected proxy endpoints keep real AAAA answers")
 			}
-			require.Equal(t, int32(2), queries.Load())
+			require.Equal(t, before+2, queries.Load())
 			require.False(t, cfg.Core.AutoRoute6)
 			if !ipv6 {
 				require.Empty(t, one.Snapshot().Config.Core.IPv6Network, "the DNS guard never enables host IPv6 capture")
@@ -86,7 +87,7 @@ func TestDomainDNSPolicyDoesNotLeakAAAAWithoutIPv6Capture(t *testing.T) {
 	}
 }
 
-func TestUncapturedAAAAKeepsCNAMEAndFinalRuleOrder(t *testing.T) {
+func TestUncapturedAAAARetainsDomainIdentityAndCNAMEPolicy(t *testing.T) {
 	cleanProxyEnv(t)
 	for _, scenario := range []struct {
 		name  string
@@ -96,7 +97,7 @@ func TestUncapturedAAAAKeepsCNAMEAndFinalRuleOrder(t *testing.T) {
 	}{
 		{"earlier CNAME proxy", []RuleConfig{{Schema: "DOMAIN", Pattern: "cdn.example", Outbound: "broken"}, {Schema: "DOMAIN", Pattern: "origin.example", Outbound: BuiltinDirect}, {Schema: "FINAL", Outbound: BuiltinDirect}}, dns.RcodeSuccess, false},
 		{"earlier CNAME reject", []RuleConfig{{Schema: "DOMAIN", Pattern: "cdn.example", Outbound: BuiltinReject}, {Schema: "FINAL", Outbound: BuiltinDirect}}, dns.RcodeRefused, false},
-		{"earlier origin direct", []RuleConfig{{Schema: "DOMAIN", Pattern: "origin.example", Outbound: BuiltinDirect}, {Schema: "DOMAIN", Pattern: "cdn.example", Outbound: "broken"}, {Schema: "FINAL", Outbound: BuiltinReject}}, dns.RcodeSuccess, true},
+		{"earlier origin direct", []RuleConfig{{Schema: "DOMAIN", Pattern: "origin.example", Outbound: BuiltinDirect}, {Schema: "DOMAIN", Pattern: "cdn.example", Outbound: "broken"}, {Schema: "FINAL", Outbound: BuiltinReject}}, dns.RcodeSuccess, false},
 		{"proxy FINAL", []RuleConfig{{Schema: "DOMAIN", Pattern: "elsewhere.example", Outbound: BuiltinDirect}, {Schema: "FINAL", Outbound: "broken"}}, dns.RcodeSuccess, false},
 		{"conditional FINAL", []RuleConfig{{Schema: "FINAL", Protocol: "tcp", Ports: []uint16{443}, Outbound: "broken"}}, dns.RcodeSuccess, false},
 		{"implicit direct", nil, dns.RcodeSuccess, true},
@@ -135,7 +136,7 @@ func TestUncapturedAAAAKeepsCNAMEAndFinalRuleOrder(t *testing.T) {
 func TestBrokenDomainProxyClosesCapturedTCPWithoutDirectRetry(t *testing.T) {
 	cleanProxyEnv(t)
 	cfg := DefaultConfig()
-	cfg.DNS.Servers = []string{"127.0.0.1:9"}
+	cfg.DNS.Servers = []string{testDNSUpstream(t)}
 	cfg.Outbounds = []OutboundConfig{{Name: "broken", URL: "http://127.0.0.1:8080"}}
 	cfg.Rule = []RuleConfig{{Schema: "DOMAIN", Pattern: "example.com", Outbound: "broken"}, {Schema: "FINAL", Outbound: BuiltinDirect}}
 	one, err := FromConfig(cfg)
@@ -173,13 +174,13 @@ func TestAAAAPolicyChangesDoNotReuseAnUncapturedDirectAnswer(t *testing.T) {
 		queries.Add(1)
 		reply := new(dns.Msg)
 		reply.SetReply(request)
-		reply.Answer = []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Name: request.Question[0].Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60}, AAAA: net.ParseIP("2001:db8::9")}}
+		reply = testDNSAnswer(request)
 		w.WriteMsg(reply)
 	})
 	cfg := DefaultConfig()
 	cfg.DNS.Servers = []string{startDNSListeners(t, handler, handler)}
 	cfg.Outbounds = []OutboundConfig{{Name: "broken", URL: "http://127.0.0.1:1"}}
-	cfg.Rule = []RuleConfig{{Schema: "DOMAIN", Pattern: "changing.example", Outbound: BuiltinDirect}}
+	cfg.Rule = []RuleConfig{{Schema: "FINAL", Outbound: BuiltinDirect}}
 	one, err := FromConfig(cfg)
 	require.NoError(t, err)
 	defer one.Close()
@@ -188,25 +189,25 @@ func TestAAAAPolicyChangesDoNotReuseAnUncapturedDirectAnswer(t *testing.T) {
 	reply, err := one.dns.HandleQuery(t.Context(), request, "udp", "client")
 	require.NoError(t, err)
 	require.Len(t, reply.Answer, 1)
-	cfg.Rule[0].Outbound = "broken"
+	cfg.Rule = []RuleConfig{{Schema: "DOMAIN", Pattern: "changing.example", Outbound: "broken"}}
 	require.NoError(t, one.Reload(cfg))
 	reply, err = one.dns.HandleQuery(t.Context(), request, "udp", "client")
 	require.NoError(t, err)
 	require.Empty(t, reply.Answer)
 	require.Equal(t, int32(1), queries.Load(), "a new capture policy must guard even a previously real cached AAAA answer")
-	cfg.Rule[0].Outbound = BuiltinDirect
+	cfg.Rule = []RuleConfig{{Schema: "FINAL", Outbound: BuiltinDirect}}
 	require.NoError(t, one.Reload(cfg))
 	reply, err = one.dns.HandleQuery(t.Context(), request, "udp", "client")
 	require.NoError(t, err)
 	require.Equal(t, []string{"2001:db8::9"}, dnsAddresses(reply), "NODATA is not a sticky domain-wide negative cache")
 }
 
-func TestCapturedAAAAHonorsAddressRulesBeforeAndAfterDomainRules(t *testing.T) {
+func TestCapturedAAAADomainPoolPrecedesAddressRules(t *testing.T) {
 	cleanProxyEnv(t)
 	handler := dns.HandlerFunc(func(w dns.ResponseWriter, request *dns.Msg) {
 		reply := new(dns.Msg)
 		reply.SetReply(request)
-		reply.Answer = []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Name: request.Question[0].Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60}, AAAA: net.ParseIP("2001:db8::9")}}
+		reply = testDNSAnswer(request)
 		w.WriteMsg(reply)
 	})
 	upstream := startDNSListeners(t, handler, handler)
@@ -236,14 +237,12 @@ func TestCapturedAAAAHonorsAddressRulesBeforeAndAfterDomainRules(t *testing.T) {
 			request.SetQuestion("origin.example.", dns.TypeAAAA)
 			reply, err := one.dns.HandleQuery(t.Context(), request, "udp", "client")
 			require.NoError(t, err)
-			if scenario.outbound == BuiltinReject {
-				require.Equal(t, dns.RcodeRefused, reply.Rcode)
-			} else if scenario.domainFirst {
-				require.Equal(t, []string{"2001:db8::9"}, dnsAddresses(reply))
-			} else {
-				require.Len(t, reply.Answer, 1)
-				require.True(t, one.dnsTable6.IsLocalIP(reply.Answer[0].(*dns.AAAA).AAAA))
-			}
+			require.Len(t, reply.Answer, 1)
+			require.True(t, one.dnsTable6.IsLocalIP(reply.Answer[0].(*dns.AAAA).AAAA), "domain direct retains identity before any address pool rule")
+			record := one.dnsTable6.Get("origin.example")
+			decision := one.policy.Load().rule.DecideDNS("origin.example", record.resolved, "tcp", 443)
+			require.Equal(t, BuiltinDirect, decision.Outbound)
+			require.Equal(t, "domain", decision.Pool)
 		})
 	}
 }

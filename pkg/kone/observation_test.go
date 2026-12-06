@@ -10,10 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	processinfo "github.com/xjdrew/kone/pkg/process"
 	"github.com/xjdrew/kone/pkg/proxy"
-
-	"github.com/stretchr/testify/require"
 )
 
 type observationClock struct{ nano atomic.Int64 }
@@ -34,67 +33,40 @@ func beginObserved(t *testing.T, o *TrafficObserver, target, protocol string) *O
 	return f
 }
 
-func TestLiveObservationAndSankeyConservation(t *testing.T) {
+func TestLiveObservationConservesPayloadAndTerminalCounts(t *testing.T) {
 	clock := newObservationClock()
 	observer := NewTrafficObserver(ObservationOptions{Now: clock.now})
 	flow := beginObserved(t, observer, "example.com:443", "tcp")
 	flow.AddUpload(100, 0)
 	flow.AddDownload(20, 0)
+	clock.advance(time.Second)
 	live := observer.Snapshot(TrafficQuery{})
 	require.Equal(t, uint64(1), live.Totals.Active)
 	require.Equal(t, uint64(120), live.Totals.Bytes)
+	require.Equal(t, float64(100), live.Totals.UploadRate)
+	require.Equal(t, float64(20), live.Totals.DownloadRate)
 	require.Equal(t, "active", live.Records[0].Status)
 	require.Equal(t, "unknown", live.Records[0].ProcessStatus)
-	require.Empty(t, live.Records[0].RealDestination, "proxy peer is not the remote business address")
-	clock.advance(time.Second)
-	graph := observer.Sankey(TrafficQuery{}, SankeyOptions{})
-	require.Equal(t, float64(120), graph.Total)
-	require.Equal(t, "bytes/s", graph.Unit)
-	require.Len(t, graph.Paths, 1)
-	require.Equal(t, []string{flow.ID()}, graph.Paths[0].Filter.FlowIDs)
-	for column := 0; column < 3; column++ {
-		var sum float64
-		columns := map[string]int{}
-		for _, node := range graph.Nodes {
-			columns[node.ID] = node.Column
-		}
-		for _, link := range graph.Links {
-			if columns[link.Source] == column {
-				sum += link.Value
-			}
-		}
-		require.Equal(t, graph.Total, sum, "every layer projects the same business volume once")
-	}
-	page := observer.Snapshot(graph.Paths[0].Filter)
-	require.Len(t, page.Records, 1)
-	require.Equal(t, flow.ID(), page.Records[0].ID)
-	copyRecord := page.Records[0]
-	copyRecord.Target = "mutated"
+	require.Empty(t, live.Records[0].RealDestination)
+	copy := live.Records[0]
+	copy.Target = "modified"
 	current, ok := observer.Get(flow.ID())
 	require.True(t, ok)
 	require.Equal(t, "example.com:443", current.Target)
 	flow.Finish(nil, false)
 	flow.Finish(errors.New("duplicate close"), false)
-	zero := observer.Begin(FlowRecord{Target: "blocked.example:443", Protocol: "udp"})
-	zero.Decision(RoutingDecision{RuleID: "r2", RuleName: "Blocked", Outbound: BuiltinReject}, BuiltinReject, "", false)
-	zero.Finish(ErrRejected, false)
-	graph = observer.Sankey(TrafficQuery{}, SankeyOptions{Metric: "cumulative"})
-	require.Equal(t, float64(120), graph.Total)
-	require.Equal(t, uint64(1), graph.Failures)
-	for _, path := range graph.Paths {
-		if path.Failures > 0 {
-			require.Zero(t, path.Value, "zero-byte failures never manufacture bandwidth")
-		}
-	}
+	rejected := observer.Begin(FlowRecord{Protocol: "udp", Target: "blocked.example"})
+	rejected.Finish(ErrRejected, false)
 	final := observer.Snapshot(TrafficQuery{})
 	require.Zero(t, final.Totals.Active)
 	require.Equal(t, uint64(1), final.Totals.Closed)
 	require.Equal(t, uint64(1), final.Totals.Rejected)
+	require.Equal(t, uint64(120), final.Totals.Bytes)
 }
 
 func TestObservationBoundsRetentionPrivacyAndPagination(t *testing.T) {
 	clock := newObservationClock()
-	observer := NewTrafficObserver(ObservationOptions{Capacity: 2, PathCapacity: 1, Retention: time.Minute, Now: clock.now})
+	observer := NewTrafficObserver(ObservationOptions{Capacity: 2, Retention: time.Minute, Now: clock.now})
 	for index := 0; index < 3; index++ {
 		flow := beginObserved(t, observer, fmt.Sprintf("target-%d:443", index), "udp")
 		flow.AddUpload(10, 1)
@@ -106,10 +78,6 @@ func TestObservationBoundsRetentionPrivacyAndPagination(t *testing.T) {
 	require.Equal(t, uint64(1), snapshot.DroppedDetails)
 	require.Equal(t, uint64(30), snapshot.Totals.Upload)
 	require.True(t, snapshot.Truncated)
-	graph := observer.Sankey(TrafficQuery{}, SankeyOptions{Metric: "cumulative", Limit: 1})
-	require.Equal(t, float64(30), graph.Total)
-	require.Len(t, graph.Paths, 1)
-	require.True(t, graph.Paths[0].Other)
 	anchor := snapshot.Anchor
 	cursor := snapshot.NextCursor
 	later := beginObserved(t, observer, "later:443", "tcp")
@@ -123,7 +91,7 @@ func TestObservationBoundsRetentionPrivacyAndPagination(t *testing.T) {
 	later.Finish(nil, false)
 	observer.Clear()
 	require.Empty(t, observer.Snapshot(TrafficQuery{}).Records)
-	require.Equal(t, float64(30), observer.Sankey(TrafficQuery{}, SankeyOptions{Metric: "cumulative"}).Total)
+	require.Equal(t, uint64(30), observer.Snapshot(TrafficQuery{}).Totals.Bytes)
 	observer.SetRecording(false)
 	hidden := observer.Begin(FlowRecord{Target: "private.example"})
 	hidden.AddDownload(5, 0)
@@ -160,7 +128,6 @@ func TestObservationFiltersRedactionAndConcurrentAccounting(t *testing.T) {
 	}
 	for range 20 {
 		_ = observer.Snapshot(TrafficQuery{Protocol: "udp"})
-		_ = observer.Sankey(TrafficQuery{}, SankeyOptions{Metric: "cumulative"})
 	}
 	workers.Wait()
 	snapshot := observer.Snapshot(TrafficQuery{Protocol: "udp", Outbound: "office", RuleID: "r1", Inbound: "tun", Target: "example", Source: "192.0.2.2"})
@@ -232,23 +199,21 @@ func TestObservationKeepsProcessEvidenceImmutableAndCountsEvictedFailures(t *tes
 	require.Equal(t, "failed", record.Status, "zero-byte connection timeout is a failure, not an idle session")
 }
 
-func TestSankeyHonorsAnchorAndSelectedFlowIDs(t *testing.T) {
-	clock := newObservationClock()
-	observer := NewTrafficObserver(ObservationOptions{Now: clock.now})
-	first := beginObserved(t, observer, "same:443", "tcp")
+func TestObservationHonorsAnchorAndSelectedFlowIDs(t *testing.T) {
+	observer := NewTrafficObserver(ObservationOptions{})
+	first := beginObserved(t, observer, "first.example:443", "tcp")
 	first.AddUpload(10, 0)
 	anchor := observer.Snapshot(TrafficQuery{}).Anchor
-	second := beginObserved(t, observer, "same:443", "tcp")
+	second := beginObserved(t, observer, "second.example:443", "tcp")
 	second.AddUpload(20, 0)
-	clock.advance(time.Second)
-	graph := observer.Sankey(TrafficQuery{FlowIDs: []string{first.ID()}}, SankeyOptions{})
-	require.Equal(t, float64(10), graph.Total)
-	require.Equal(t, []string{first.ID()}, graph.Paths[0].Filter.FlowIDs)
-	graph = observer.Sankey(TrafficQuery{Anchor: anchor}, SankeyOptions{Metric: "cumulative"})
-	require.Equal(t, float64(10), graph.Total)
-	graph = observer.Sankey(TrafficQuery{Anchor: "unrelated-session-0001"}, SankeyOptions{})
-	require.True(t, graph.AnchorExpired)
-	require.Empty(t, graph.Paths)
+	selected := observer.Snapshot(TrafficQuery{FlowIDs: []string{first.ID()}})
+	require.Len(t, selected.Records, 1)
+	require.Equal(t, first.ID(), selected.Records[0].ID)
+	selected = observer.Snapshot(TrafficQuery{Anchor: anchor})
+	require.Len(t, selected.Records, 1)
+	invalid := observer.Snapshot(TrafficQuery{Anchor: "unrelated-session-0001"})
+	require.True(t, invalid.AnchorExpired)
+	require.Empty(t, invalid.Records)
 	first.Finish(nil, false)
 	second.Finish(nil, false)
 }
@@ -272,10 +237,9 @@ func TestCombinedObservationSnapshotIsCoherentDuringConcurrentWrites(t *testing.
 		}
 	}()
 	for range 100 {
-		traffic, graph := observer.Data(TrafficQuery{}, SankeyOptions{Metric: "cumulative"})
-		require.Equal(t, traffic.Timestamp, graph.Timestamp)
-		require.Equal(t, traffic.Anchor, graph.Anchor)
-		require.Equal(t, float64(traffic.Totals.Bytes), graph.Total, "a management response must not combine counters and paths from different instants")
+		traffic := observer.Snapshot(TrafficQuery{})
+		require.Equal(t, traffic.Totals.Upload, traffic.Records[0].Upload)
+		require.Equal(t, traffic.Totals.Download, traffic.Records[0].Download)
 	}
 	close(stop)
 	worker.Wait()
@@ -305,38 +269,7 @@ func TestClearingActiveHistoryPreservesIndependentAggregateTotals(t *testing.T) 
 	observer.Clear()
 	flow.AddDownload(20, 0)
 	flow.Finish(errors.New("broken after clear"), false)
-	traffic, graph := observer.Data(TrafficQuery{}, SankeyOptions{Metric: "cumulative"})
+	traffic := observer.Snapshot(TrafficQuery{})
 	require.Empty(t, traffic.Records, "cleared active detail must not reappear")
 	require.Equal(t, uint64(30), traffic.Totals.Bytes)
-	require.Equal(t, float64(30), graph.Total, "a stale per-flow path cannot replace and reset the existing Other aggregate")
-	require.Equal(t, uint64(1), graph.Failures)
-	require.Len(t, graph.Paths, 1)
-	require.True(t, graph.Paths[0].Other)
-	require.NotContains(t, graph.Paths[0].Target, "private.example")
-}
-
-func TestSankeyGroupsClientPortsAndExpiresSensitiveAggregateDetails(t *testing.T) {
-	clock := newObservationClock()
-	observer := NewTrafficObserver(ObservationOptions{Now: clock.now, Retention: time.Minute, PathCapacity: 2})
-	for _, port := range []int{1234, 4321} {
-		flow := observer.Begin(FlowRecord{Protocol: "tcp", Source: fmt.Sprintf("192.0.2.1:%d", port), Target: "private.example:443"})
-		flow.Decision(RoutingDecision{RuleID: "r1", Outbound: BuiltinDirect}, BuiltinDirect, "", true)
-		flow.AddUpload(10, 0)
-		flow.Finish(nil, false)
-	}
-	graph := observer.Sankey(TrafficQuery{}, SankeyOptions{Metric: "cumulative"})
-	require.Len(t, graph.Paths, 1, "ephemeral client ports cannot exhaust the path cardinality budget")
-	require.Equal(t, "192.0.2.1", graph.Paths[0].Source)
-	require.Equal(t, float64(20), graph.Total)
-	selected := observer.Sankey(TrafficQuery{Source: "192.0.2.1:1234"}, SankeyOptions{Metric: "cumulative"})
-	require.Equal(t, float64(10), selected.Total, "endpoint filters use actual flow evidence, not host-only aggregates")
-	clock.advance(2 * time.Minute)
-	traffic, graph := observer.Data(TrafficQuery{}, SankeyOptions{Metric: "cumulative"})
-	require.Empty(t, traffic.Records)
-	require.Equal(t, float64(20), graph.Total)
-	require.Len(t, graph.Paths, 1)
-	require.True(t, graph.Paths[0].Other)
-	require.NotContains(t, graph.Paths[0].Target, "private.example")
-	require.NotContains(t, graph.Paths[0].Source, "192.0.2.1")
-	require.True(t, graph.Truncated, "expired domain/client metadata must be explicit instead of retained indefinitely")
 }

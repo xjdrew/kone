@@ -55,4 +55,4 @@ func atStage(stage string, err error) error {
 
 // TargetAcknowledged distinguishes a successful CONNECT/SOCKS reply from
 // Shadowsocks AEAD transport setup, which has no target-connection success ACK.
-func (p *Proxy) TargetAcknowledged() bool { return p != nil && p.Url != nil && p.Url.Scheme != "ss" }
+func (p *Proxy) TargetAcknowledged() bool { return p != nil && p.URL != nil && p.URL.Scheme != "ss" }

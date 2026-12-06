@@ -21,10 +21,9 @@ import (
 const TrafficScope = "observed_kone_business_payload"
 
 type ObservationOptions struct {
-	Capacity     int
-	PathCapacity int
-	Retention    time.Duration
-	Now          func() time.Time
+	Capacity  int
+	Retention time.Duration
+	Now       func() time.Time
 }
 
 type FlowRecord struct {
@@ -75,7 +74,6 @@ type FlowRecord struct {
 	UploadPackets        uint64     `json:"upload_packets"`
 	DownloadPackets      uint64     `json:"download_packets"`
 	sequence             uint64
-	pathID               string
 }
 
 type TrafficTotals struct {
@@ -111,7 +109,6 @@ type TrafficQuery struct {
 	Since     time.Time `json:"since,omitempty"`
 	Until     time.Time `json:"until,omitempty"`
 	Limit     int       `json:"limit,omitempty"`
-	PathIDs   []string  `json:"path_ids,omitempty"`
 	FlowIDs   []string  `json:"flow_ids,omitempty"`
 }
 
@@ -136,7 +133,7 @@ type TrafficSnapshot struct {
 	AnchorExpired    bool              `json:"anchor_expired"`
 }
 
-// OutboundTraffic is independent of retained flow and graph history. It counts
+// OutboundTraffic is independent of retained flow history. It counts
 // business payload for one actual outbound during this capture run.
 type OutboundTraffic struct {
 	Name     string `json:"name"`
@@ -147,20 +144,15 @@ type OutboundTraffic struct {
 
 const maxTrafficOutbounds = 256
 
-type pathCounts struct {
-	Upload      uint64
-	Download    uint64
-	Connections uint64
-	Failures    uint64
+type payloadCounts struct {
+	Upload   uint64
+	Download uint64
 }
 
 type trafficBucket struct {
-	proxy     pathCounts
-	second    int64
-	counts    pathCounts
-	paths     map[string]pathCounts
-	flows     map[string]pathCounts
-	truncated bool
+	proxy  payloadCounts
+	second int64
+	counts payloadCounts
 }
 
 type TrafficObserver struct {
@@ -170,7 +162,6 @@ type TrafficObserver struct {
 	started       time.Time
 	frozenAt      time.Time
 	capacity      int
-	pathCapacity  int
 	retention     time.Duration
 	recording     bool
 	sequence      uint64
@@ -181,15 +172,13 @@ type TrafficObserver struct {
 	otherOutbound *OutboundTraffic
 	proxyActive   uint64
 	dropped       uint64
-	paths         map[string]*SankeyPath
-	buckets       [61]trafficBucket
+	buckets       [2]trafficBucket
 }
 
 type ObservedFlow struct {
 	observer       *TrafficObserver
 	id             string
 	done           atomic.Bool
-	pathID         string
 	stage          string
 	transferFailed bool
 	outbound       *OutboundTraffic
@@ -211,12 +200,6 @@ func NewTrafficObserver(options ObservationOptions) *TrafficObserver {
 	if options.Capacity > 100000 {
 		options.Capacity = 100000
 	}
-	if options.PathCapacity <= 0 {
-		options.PathCapacity = 512
-	}
-	if options.PathCapacity > 4096 {
-		options.PathCapacity = 4096
-	}
 	if options.Retention <= 0 {
 		options.Retention = 30 * time.Minute
 	}
@@ -226,7 +209,7 @@ func NewTrafficObserver(options ObservationOptions) *TrafficObserver {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	return &TrafficObserver{now: options.Now, session: randomSessionID(), started: options.Now(), capacity: options.Capacity, pathCapacity: options.PathCapacity, retention: options.Retention, recording: true, records: map[string]*FlowRecord{}, paths: map[string]*SankeyPath{}, outbounds: map[string]*OutboundTraffic{}}
+	return &TrafficObserver{now: options.Now, session: randomSessionID(), started: options.Now(), capacity: options.Capacity, retention: options.Retention, recording: true, records: map[string]*FlowRecord{}, outbounds: map[string]*OutboundTraffic{}}
 }
 
 func (o *TrafficObserver) outboundTraffic(name string) *OutboundTraffic {
@@ -432,21 +415,16 @@ func (f *ObservedFlow) add(upload, download, uploadPackets, downloadPackets uint
 	}
 	addCounter(&f.outbound.Upload, upload)
 	addCounter(&f.outbound.Download, download)
-	pathID := f.pathID
 	if record := o.records[f.id]; record != nil {
 		addCounter(&record.Upload, upload)
 		addCounter(&record.Download, download)
 		addCounter(&record.UploadPackets, uploadPackets)
 		addCounter(&record.DownloadPackets, downloadPackets)
 		record.UpdatedAt = o.now()
-		pathID = o.path(record)
 	}
-	if pathID == "" {
-		pathID = "other"
-		o.countPath(f.id, pathID, 0, 0, 1, 0)
-	}
-	f.pathID = pathID
-	bucket := o.countPath(f.id, pathID, upload, download, 0, 0)
+	bucket := o.payloadBucket()
+	addCounter(&bucket.counts.Upload, upload)
+	addCounter(&bucket.counts.Download, download)
 	if f.proxied {
 		addCounter(&bucket.proxy.Upload, upload)
 		addCounter(&bucket.proxy.Download, download)
@@ -509,7 +487,6 @@ func (f *ObservedFlow) Finish(err error, stopping bool) {
 			kind = typedStage
 		}
 	}
-	pathID := f.pathID
 	if record := o.records[f.id]; record != nil {
 		if err == nil && record.Error != "" && !stopping {
 			status, kind = "failed", record.ErrorKind
@@ -530,27 +507,17 @@ func (f *ObservedFlow) Finish(err error, stopping bool) {
 		if record.Stage == "transfer" || status == "closed" || status == "canceled" {
 			record.Stage = "closed"
 		}
-		pathID = o.path(record)
 	}
-	failures := uint64(0)
 	switch status {
 	case "failed":
 		addCounter(&o.totals.Failed, 1)
-		failures = 1
 	case "rejected":
 		addCounter(&o.totals.Rejected, 1)
-		failures = 1
 	case "canceled":
 		addCounter(&o.totals.Canceled, 1)
 	default:
 		addCounter(&o.totals.Closed, 1)
 	}
-	connections := uint64(0)
-	if pathID == "" {
-		pathID = "other"
-		connections = 1
-	}
-	o.countPath(f.id, pathID, 0, 0, connections, failures)
 }
 
 var credentialPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+(?::[^\s/@]*)?@`)
@@ -575,7 +542,7 @@ func (o *TrafficObserver) SetRecording(enabled bool) {
 	o.mu.Unlock()
 }
 
-// Clear removes sensitive detail and graph history while lifetime counters
+// Clear removes sensitive detail while lifetime counters
 // remain explicit. Existing flows continue accounting into the Other bucket.
 func (o *TrafficObserver) Clear() {
 	o.mu.Lock()
@@ -583,13 +550,11 @@ func (o *TrafficObserver) Clear() {
 	o.dropped += uint64(len(o.records))
 	o.records = map[string]*FlowRecord{}
 	o.order = nil
-	o.paths = map[string]*SankeyPath{"other": {ID: "other", Inbound: "other", RuleID: "other", RuleName: "Cleared history", EffectiveOutbound: "other", Target: "other", Other: true, Upload: o.totals.Upload, Download: o.totals.Download, Connections: o.totals.Started, Failures: o.totals.Failed + o.totals.Rejected}}
-	o.buckets = [61]trafficBucket{}
+	o.buckets = [2]trafficBucket{}
 }
 
 func (o *TrafficObserver) prune(now time.Time) {
 	kept := o.order[:0]
-	activePaths := map[string]bool{}
 	for _, id := range o.order {
 		record := o.records[id]
 		if record != nil && record.EndedAt != nil && now.Sub(*record.EndedAt) > o.retention {
@@ -597,25 +562,16 @@ func (o *TrafficObserver) prune(now time.Time) {
 			addCounter(&o.dropped, 1)
 		} else if record != nil {
 			kept = append(kept, id)
-			if record.EndedAt == nil && record.pathID != "" {
-				activePaths[record.pathID] = true
-			}
 		}
 	}
 	o.order = kept
-	for id, path := range o.paths {
-		if id == "other" || activePaths[id] || path.LastSeen.IsZero() || now.Sub(path.LastSeen) <= o.retention {
-			continue
-		}
-		other := o.paths["other"]
-		if other == nil {
-			other = &SankeyPath{ID: "other", Inbound: "other", RuleID: "other", RuleName: "Expired aggregate details", EffectiveOutbound: "other", Target: "other", Other: true}
-			o.paths["other"] = other
-		}
-		addCounter(&other.Upload, path.Upload)
-		addCounter(&other.Download, path.Download)
-		addCounter(&other.Connections, path.Connections)
-		addCounter(&other.Failures, path.Failures)
-		delete(o.paths, id)
+}
+
+func (o *TrafficObserver) payloadBucket() *trafficBucket {
+	second := o.now().Unix()
+	bucket := &o.buckets[(second%2+2)%2]
+	if bucket.second != second {
+		*bucket = trafficBucket{second: second}
 	}
+	return bucket
 }

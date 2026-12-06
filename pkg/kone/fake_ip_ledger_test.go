@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func ledgerTable(t *testing.T, network string) *DnsTable {
+func ledgerTable(t *testing.T, network string) *DNSTable {
 	t.Helper()
 	ip, subnet, err := net.ParseCIDR(network)
 	require.NoError(t, err)
-	return NewDnsTable(ip, subnet)
+	return NewDNSTable(ip, subnet)
 }
 func TestFakeIPLedgerKeepsOwnershipAcrossExpiryReverseOrderAndRestart(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "ledger")
@@ -116,8 +116,7 @@ func TestFakeIPRuntimeRestoresAcrossEnginesAndRejectsRetiredPools(t *testing.T) 
 		network := newMemoryNetwork()
 		one := lifecycleEngine(t, network, new(loopSockets))
 		snapshot := *one.policy.Load()
-		snapshot.cfg = cloneConfig(snapshot.cfg)
-		snapshot.cfg.Policy.RuleVersion = 2
+		snapshot.cfg = snapshot.cfg.Clone()
 		snapshot.cfg.DNS.PersistentFakeIP = true
 		snapshot.cfg.DNS.RetiredPools = []string{"10.207.0.0/16"}
 		one.policy.Store(&snapshot)
@@ -190,7 +189,7 @@ func TestFakeIPPersistentPoolCannotBeReopenedAsVolatile(t *testing.T) {
 	one := lifecycleEngine(t, newMemoryNetwork(), new(loopSockets))
 	one.fakeIPDirectory = directory
 	snapshot := *one.policy.Load()
-	snapshot.cfg = cloneConfig(snapshot.cfg)
+	snapshot.cfg = snapshot.cfg.Clone()
 	snapshot.cfg.Core.Network = "10.203.0.1/24"
 	one.policy.Store(&snapshot)
 	require.ErrorContains(t, one.verifyVolatileFakeIPPools(), "durable ownership")

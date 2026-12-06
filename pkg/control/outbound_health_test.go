@@ -28,7 +28,7 @@ func savedHealthOutbound(t *testing.T, c *Controller, endpoint string) kone.Outb
 	r.Config["rules"] = []any{map[string]any{"type": "FINAL", "outbound": "office"}}
 	dns := r.Config["dns"].(map[string]any)
 	dns["servers"] = []any{"127.0.0.1:9"}
-	dns["system"] = false
+	dns["mode"] = ""
 	_, err := c.Save(r)
 	require.NoError(t, err)
 	c.mu.Lock()
@@ -340,7 +340,7 @@ func TestOutboundDraftKeepsActivePrivateResolverSnapshotAndFailureDoesNotFallbac
 		calls.Add(1)
 		require.Equal(t, []string{"192.0.2.53:53"}, cfg.DNS.Servers)
 		require.True(t, cfg.DNS.SystemContext.UseTCP)
-		require.False(t, cfg.DNS.System)
+		require.False(t, cfg.DNS.SystemEnabled())
 		require.Equal(t, "private.example", cfg.DNS.Rules[0].Suffix)
 		require.True(t, cfg.DNS.Rules[0].Unavailable)
 		return ProbeResult{Status: "reachable", Stage: "target_tls"}

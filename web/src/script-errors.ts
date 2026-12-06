@@ -44,8 +44,7 @@ export function scriptErrorReport(
   runtime: object | undefined,
   componentStack?: string,
 ) {
-  const [route, search] = location.hash.slice(1).split("?");
-  const view = new URLSearchParams(search).get("view") ?? "";
+  const [route] = location.hash.slice(1).split("?");
   const message =
     error instanceof Error
       ? `${error.name}: ${error.message}`
@@ -60,7 +59,7 @@ export function scriptErrorReport(
       JSON.stringify(
         {
           time: new Date().toISOString(),
-          page: `${location.pathname}#${route?.startsWith("/") ? route : "/"}${["overview", "connections", "dns"].includes(view) ? `?view=${view}` : ""}`,
+          page: `${location.pathname}#${route?.startsWith("/") ? route : "/"}`,
           asset: document
             .querySelector<HTMLScriptElement>('script[type="module"][src]')
             ?.getAttribute("src"),

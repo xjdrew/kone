@@ -11,10 +11,15 @@ import (
 
 // Policy records explicit template intent. The ordered rules remain the source
 // of truth for the default outbound; older files retain their original behavior.
+type SmartConfig struct {
+	AutoEnabled bool     `toml:"auto-enabled,omitempty" json:"auto-enabled"`
+	Candidates  []string `toml:"candidates,omitempty" json:"candidates,omitempty"`
+	AllowDirect bool     `toml:"allow-direct,omitempty" json:"allow-direct"`
+}
+
 type PolicyConfig struct {
 	PreferredProxyID string      `toml:"preferred-proxy-id,omitempty" json:"preferred_proxy_id"`
 	Smart            SmartConfig `toml:"smart,omitempty" json:"smart"`
-	RuleVersion      uint        `toml:"rule-version,omitempty" json:"rule_version"`
 	Mode             string      `toml:"mode,omitempty" json:"mode"`
 	IPv4Only         bool        `toml:"ipv4-only,omitempty" json:"ipv4_only"`
 	UDPException     bool        `toml:"udp-exception,omitempty" json:"udp_exception"`
@@ -55,15 +60,7 @@ func (cfg *KoneConfig) ValidatePolicy() error {
 	if cfg == nil {
 		return nil
 	}
-	if cfg.Policy.RuleVersion > 2 {
-		return errors.New("policy.rule-version must be 1 (legacy) or 2 (layered)")
-	}
-	if cfg.Policy.Smart.Enabled {
-		mode, _ := PolicyMode(cfg)
-		if cfg.Policy.RuleVersion != 2 || mode == "custom" {
-			return errors.New("Smart requires layered rules and a standard base mode")
-		}
-	}
+
 	seenCandidates := map[string]bool{}
 	if len(cfg.Policy.Smart.Candidates) > 16 {
 		return errors.New("Smart supports at most 16 candidate outbounds")
@@ -217,7 +214,6 @@ func isSyntheticPrefix(prefix netip.Prefix, core CoreConfig) bool {
 }
 
 func (rule *Rule) protectPolicy(cfg *KoneConfig) {
-	rule.layered = cfg.Policy.RuleVersion == 2
 	for _, value := range cfg.DNS.RetiredPools {
 		if prefix, err := netip.ParsePrefix(value); err == nil {
 			rule.retired = append(rule.retired, prefix)
@@ -252,4 +248,13 @@ func (rule *Rule) protectedAddress(endpoint string) bool {
 		}
 	}
 	return false
+}
+
+func preferredProxy(cfg *KoneConfig) (OutboundConfig, bool) {
+	for _, out := range cfg.Outbounds {
+		if out.ID != "" && out.ID == cfg.Policy.PreferredProxyID && out.IsEnabled() {
+			return out, true
+		}
+	}
+	return OutboundConfig{}, false
 }

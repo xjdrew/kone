@@ -9,13 +9,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/miekg/dns"
 	"log/slog"
-	"net"
 	"net/netip"
 	"strings"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/xjdrew/kone/pkg/geoip"
 )
 
@@ -65,7 +64,6 @@ func (rule *Rule) ProxyDNS(domain string, msg *dns.Msg) string {
 }
 
 type Rule struct {
-	layered       bool
 	retired       []netip.Prefix
 	now           func() time.Time
 	directDomains map[string]bool // always direct connect for proxy domain
@@ -96,79 +94,9 @@ func (rule *Rule) Proxy(val interface{}) string {
 	return rule.Decide(val, "", 0).Outbound
 }
 
-// Decide is shared by simulation and the data plane. Empty protocol denotes
-// a DNS envelope, not a TCP/UDP business connection.
-func (rule *Rule) Decide(val any, protocol string, port uint16) (decision RoutingDecision) {
-	defer func() {
-		if rule.geoIP != nil {
-			metadata := rule.geoIP.Metadata()
-			decision.GeoIPVersion, decision.GeoIPSHA256 = metadata.Version, metadata.SHA256
-		}
-	}()
-	if rule.layered {
-		return rule.decideLayered(val, nil, protocol, port)
-	}
-	protocol = strings.ToLower(protocol)
-	now := time.Now()
-	if rule.now != nil {
-		now = rule.now()
-	}
-	var endpoint string
-	switch value := val.(type) {
-	case string:
-		endpoint = normalizeDomain(value)
-	case net.IP:
-		endpoint = value.String()
-	case netip.Addr:
-		endpoint = value.Unmap().String()
-	}
-	if endpoint != "" {
-		if rule.protectedAddress(endpoint) {
-			return RoutingDecision{RuleID: "protected:local", RuleType: "PROTECTED", RuleName: "Local host protection", RuleSource: "protected", Outbound: BuiltinDirect, Protocol: protocol, Port: port, Protected: true, Reason: "local_host"}
-		}
-		if rule.directDomains[endpoint] || protocol == "" && rule.endpointDNS[endpoint] {
-			return RoutingDecision{RuleID: "protected:endpoint", RuleType: "PROTECTED", RuleName: "Proxy endpoint bypass", RuleSource: "protected", Outbound: BuiltinDirect, Protocol: protocol, Port: port, Protected: true, Reason: "proxy endpoint bypass"}
-		}
-	}
-	for _, entry := range rule.decisions {
-		if entry.config.ExpiresAt != "" && !now.Before(entry.expires) {
-			continue
-		}
-		if !entry.pattern.Match(val) {
-			continue
-		}
-		if protocol == "" && entry.config.ExpiresAt != "" {
-			decision := entry.decision(protocol, port)
-			decision.Outbound, decision.CaptureOnly, decision.Reason = CaptureOutbound, true, "temporary rule retains Fake-IP interception across expiry"
-			return decision
-		}
-		conditional := entry.config.Protocol != "" || len(entry.config.Ports) > 0
-		if protocol == "" && conditional {
-			if rule.OutboundType(entry.config.Outbound) == OutboundDirect {
-				continue
-			}
-			decision := entry.decision(protocol, port)
-			decision.Outbound, decision.CaptureOnly, decision.Reason = CaptureOutbound, true, "protocol-scoped rule requires Fake-IP interception"
-			return decision
-		}
-		if entry.config.Protocol != "" && !strings.EqualFold(entry.config.Protocol, protocol) {
-			continue
-		}
-		if len(entry.config.Ports) > 0 {
-			matched := false
-			for _, candidate := range entry.config.Ports {
-				if candidate == port {
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
-		}
-		return entry.decision(protocol, port)
-	}
-	return RoutingDecision{RuleID: "builtin:default", RuleType: "FINAL", RuleName: "Default direct", RuleSource: "builtin", Outbound: BuiltinDirect, Protocol: protocol, Port: port, Reason: "no rule matched"}
+// Decide evaluates a literal address or a domain whose DNS evidence is pending.
+func (rule *Rule) Decide(val any, protocol string, port uint16) RoutingDecision {
+	return rule.decideLayered(val, nil, protocol, port)
 }
 
 func (entry decisionRule) decision(protocol string, port uint16) RoutingDecision {
@@ -183,38 +111,9 @@ func (entry decisionRule) decision(protocol string, port uint16) RoutingDecision
 	return RoutingDecision{RuleID: entry.id, RuleType: strings.ToUpper(entry.config.Schema), RuleName: name, RuleSource: source, RuleOrder: entry.order, Outbound: entry.config.Outbound, Protocol: protocol, Port: port, ExpiresAt: entry.config.ExpiresAt, Reason: "ordered rule match"}
 }
 
-func (rule *Rule) Explain(val any, protocol string, port uint16) RoutingDecision {
-	return rule.Decide(val, protocol, port)
-}
-
-func (rule *Rule) DecideDNS(domain string, msg *dns.Msg, protocol string, port uint16) RoutingDecision {
-	if rule.layered {
-		return rule.decideLayered(domain, msg, protocol, port)
-	}
-	decision := rule.Decide(domain, protocol, port)
-	if decision.Protected || msg == nil {
-		return decision
-	}
-	for _, answer := range msg.Answer {
-		var candidate RoutingDecision
-		switch value := answer.(type) {
-		case *dns.A:
-			candidate = rule.Decide(value.A, protocol, port)
-		case *dns.AAAA:
-			candidate = rule.Decide(value.AAAA, protocol, port)
-		case *dns.CNAME:
-			candidate = rule.Decide(normalizeDomain(value.Target), protocol, port)
-		default:
-			continue
-		}
-		if candidate.Protected {
-			return candidate
-		}
-		if candidate.RuleOrder > 0 && (decision.RuleOrder == 0 || candidate.RuleOrder < decision.RuleOrder) {
-			decision = candidate
-		}
-	}
-	return decision
+// DecideDNS evaluates the original domain, verified CNAME chain and addresses.
+func (rule *Rule) DecideDNS(domain string, message *dns.Msg, protocol string, port uint16) RoutingDecision {
+	return rule.decideLayered(domain, message, protocol, port)
 }
 
 func NewRule(rcs []RuleConfig, outbounds []OutboundConfig) *Rule {

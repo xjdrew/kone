@@ -32,7 +32,7 @@ func TestManagerAutomaticallyChecksSavedOutboundUsingProxyProtocol(t *testing.T)
 	defer c.Close()
 	doc := c.Document()
 	config := doc["config"].(map[string]any)
-	config["dns"] = map[string]any{"system": false, "servers": []string{"127.0.0.1:9"}}
+	config["dns"] = map[string]any{"mode": "", "servers": []string{"127.0.0.1:9"}}
 	config["outbounds"] = []map[string]any{{"id": "monitor", "name": "office", "url": strings.Replace(proxy.URL, "://", "://probe:fixture-key@", 1), "check-target": "192.0.2.7:443", "check-tls": false}}
 	_, err = c.Save(control.SaveRequest{BaseVersion: doc["version"].(uint64), Config: config, Inbound: doc["inbound"].(control.Inbound)})
 	require.NoError(t, err)

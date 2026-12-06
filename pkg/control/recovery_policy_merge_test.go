@@ -72,7 +72,7 @@ func TestExplicitDNSRecoveryPreservesReplacementCaptureEpoch(t *testing.T) {
 				require.NoError(t, c.writeRecoveryJournal(c.doc.Config, "previous-capture-epoch"))
 			}
 			require.ErrorContains(t, c.Recover(t.Context()), "changed during DNS restoration")
-			record, err := c.readRecoveryJournal(false)
+			record, err := c.readRecoveryJournal()
 			require.NoError(t, err)
 			require.Equal(t, "replacement-capture-epoch", record.RunID)
 			require.NotEmpty(t, c.State().LastError)

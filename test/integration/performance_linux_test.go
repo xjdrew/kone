@@ -150,7 +150,7 @@ func TestSystemPerformanceBaseline(t *testing.T) {
 						ticker := time.NewTicker(5 * time.Millisecond)
 						defer ticker.Stop()
 						for first := true; ; first = false {
-							one.TrafficData(kone.TrafficQuery{Limit: 128}, kone.SankeyOptions{Window: time.Second, Limit: 20})
+							one.TrafficData(kone.TrafficQuery{Limit: 128})
 							queryCount.Add(1)
 							if first {
 								close(queryReady)

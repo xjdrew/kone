@@ -19,7 +19,7 @@ export function ResolverFields({
     queryKey: ["dns-configuration", state.state, state.running_version, state.saved_version],
     queryFn: ({ signal }) => api.dnsConfiguration(signal),
   });
-  const mode = dns.mode || (dns.system ? "host" : "");
+  const mode = dns.mode || "";
   const automatic = !dns.servers?.length;
   const interfaces = info.data?.interfaces ?? [];
   const current = info.data?.status;
@@ -27,7 +27,6 @@ export function ResolverFields({
   const selectMode = (value: "host" | "gate") =>
     set({
       mode: value,
-      system: value === "host",
       ...(value === "gate"
         ? {
             "listen-address": dns["listen-address"] || interfaces[0]?.address || "0.0.0.0",
@@ -54,7 +53,7 @@ export function ResolverFields({
                 ? "resolvers.hostHint"
                 : mode === "gate"
                   ? "resolvers.gateHint"
-                  : "resolvers.legacyHint",
+                  : "resolvers.tunHint",
             )}
           </p>
           {mode === "host" && <p className={styles.path}>{t("resolvers.hostPath")}</p>}
@@ -171,7 +170,7 @@ export function ResolverFields({
                     ? t("resolvers.gate")
                     : current?.system_requested
                       ? t("resolvers.host")
-                      : t("resolvers.legacy"),
+                      : t("resolvers.tun"),
                 ],
                 [t("resolvers.listener"), current?.listen_address || "—"],
                 [

@@ -4,7 +4,6 @@ package control
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/xjdrew/kone/pkg/internal/atomicfile"
 	"github.com/xjdrew/kone/pkg/kone"
 )
 
@@ -32,14 +32,11 @@ type Document struct {
 	Version uint64           `json:"version"`
 	Config  *kone.KoneConfig `json:"-"`
 	Inbound Inbound          `json:"inbound"`
-	// Retained for profile/API compatibility; direct routing no longer requires consent.
-	DirectOnlyConfirmed bool `json:"direct_only_confirmed"`
 }
 type storedDocument struct {
-	Version             uint64  `json:"version"`
-	TOML                string  `json:"toml"`
-	Inbound             Inbound `json:"inbound"`
-	DirectOnlyConfirmed *bool   `json:"direct_only_confirmed,omitempty"`
+	Version uint64  `json:"version"`
+	TOML    string  `json:"toml"`
+	Inbound Inbound `json:"inbound"`
 }
 type CredentialAction struct {
 	Action       string `json:"action"`
@@ -48,11 +45,10 @@ type CredentialAction struct {
 	OriginalName string `json:"original_name"`
 }
 type SaveRequest struct {
-	BaseVersion         uint64                      `json:"base_version"`
-	Config              map[string]any              `json:"config"`
-	Inbound             Inbound                     `json:"inbound"`
-	CredentialActions   map[string]CredentialAction `json:"credential_actions,omitempty"`
-	DirectOnlyConfirmed *bool                       `json:"direct_only_confirmed,omitempty"`
+	BaseVersion       uint64                      `json:"base_version"`
+	Config            map[string]any              `json:"config"`
+	Inbound           Inbound                     `json:"inbound"`
+	CredentialActions map[string]CredentialAction `json:"credential_actions,omitempty"`
 }
 
 func randomToken() string {
@@ -122,16 +118,12 @@ func decodeManaged(value map[string]any) (*kone.KoneConfig, error) {
 }
 
 func cloneDocument(doc Document) Document {
-	if doc.Config == nil {
-		return doc
-	}
-	data, _ := toml.Marshal(doc.Config)
-	cfg, _ := kone.ParseManagedConfig(data)
-	return Document{Version: doc.Version, Config: cfg, Inbound: doc.Inbound, DirectOnlyConfirmed: doc.DirectOnlyConfirmed}
+	doc.Config = doc.Config.Clone()
+	return doc
 }
 
 func sameDocument(a, b Document) bool {
-	if a.Version != b.Version || a.Inbound != b.Inbound || a.DirectOnlyConfirmed != b.DirectOnlyConfirmed {
+	if a.Version != b.Version || a.Inbound != b.Inbound {
 		return false
 	}
 	left, errA := toml.Marshal(a.Config)
@@ -153,26 +145,6 @@ func assignIDs(cfg *kone.KoneConfig) {
 			cfg.Rule[i].Source = "user"
 		}
 	}
-}
-
-// Older managed profiles had no outbound/rule IDs. Derive repeatable identities
-// while reading, then persist them on the next explicit save. Random IDs here
-// would make two reads of the same disk revision look like conflicting edits.
-func assignReadIDs(cfg *kone.KoneConfig) {
-	for i := range cfg.Outbounds {
-		if cfg.Outbounds[i].ID == "" {
-			digest := sha256.Sum256([]byte("outbound\x00" + cfg.Outbounds[i].Name))
-			cfg.Outbounds[i].ID = "outbound-" + hex.EncodeToString(digest[:8])
-		}
-	}
-	for i := range cfg.Rule {
-		if cfg.Rule[i].ID == "" {
-			rule := cfg.Rule[i]
-			digest := sha256.Sum256([]byte(fmt.Sprintf("rule\x00%d\x00%s\x00%s\x00%s\x00%s\x00%v\x00%s", i, rule.Schema, rule.Pattern, rule.Outbound, rule.Protocol, rule.Ports, rule.ExpiresAt)))
-			cfg.Rule[i].ID = "rule-" + hex.EncodeToString(digest[:8])
-		}
-	}
-	assignIDs(cfg)
 }
 
 func prepareDocument(request SaveRequest, current Document) (Document, error) {
@@ -256,40 +228,8 @@ func prepareDocument(request SaveRequest, current Document) (Document, error) {
 	if len(inbound.Name) > 80 || strings.ContainsAny(inbound.Name, "\x00\r\n") {
 		return Document{}, errors.New("invalid inbound name")
 	}
-	confirmed := current.DirectOnlyConfirmed
-	if !directOnly(current.Config) && directOnly(cfg) {
-		confirmed = false
-	}
-	if request.DirectOnlyConfirmed != nil {
-		confirmed = *request.DirectOnlyConfirmed
-	}
-	return Document{Version: current.Version + 1, Config: cfg, Inbound: inbound, DirectOnlyConfirmed: confirmed}, nil
-}
 
-func atomicWrite(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".kone-*.tmp")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if err = f.Chmod(0600); err == nil {
-		_, err = f.Write(data)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return Document{Version: current.Version + 1, Config: cfg, Inbound: inbound}, nil
 }
 
 func writeDocument(path string, doc Document) error {
@@ -297,15 +237,20 @@ func writeDocument(path string, doc Document) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(storedDocument{Version: doc.Version, TOML: string(configuration), Inbound: doc.Inbound, DirectOnlyConfirmed: &doc.DirectOnlyConfirmed}, "", "  ")
+	data, err := json.MarshalIndent(storedDocument{Version: doc.Version, TOML: string(configuration), Inbound: doc.Inbound}, "", "  ")
 	if err != nil {
 		return err
 	}
-	return atomicWrite(path, data)
+	return atomicfile.Write(path, data)
 }
 
 func readDocument(path string) (Document, error) {
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
+	if err != nil {
+		return Document{}, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
 	if err != nil {
 		return Document{}, err
 	}
@@ -318,19 +263,21 @@ func readDocument(path string) (Document, error) {
 	if decoder.Decode(&stored) != nil || decoder.Decode(new(any)) != io.EOF || stored.Version == 0 {
 		return Document{}, errors.New("saved configuration is damaged; restore a backup or save a corrected configuration")
 	}
-	cfg, err := readProfileConfig(path, data, []byte(stored.TOML))
+	cfg, err := kone.ParseManagedConfig([]byte(stored.TOML))
 	if err != nil {
 		return Document{}, errors.New("saved configuration is invalid; restore a backup or save a corrected configuration")
 	}
-	assignReadIDs(cfg)
-	if cfg.DNS.Mode == "" && cfg.DNS.System {
-		cfg.DNS.Mode = "host"
+	for _, out := range cfg.Outbounds {
+		if out.ID == "" {
+			return Document{}, errors.New("saved outbound is missing its ID")
+		}
 	}
-	confirmed := true // Preserve the established intent of pre-confirmation profiles.
-	if stored.DirectOnlyConfirmed != nil {
-		confirmed = *stored.DirectOnlyConfirmed
+	for _, rule := range cfg.Rule {
+		if rule.ID == "" {
+			return Document{}, errors.New("saved rule is missing its ID")
+		}
 	}
-	return Document{Version: stored.Version, Config: cfg, Inbound: stored.Inbound, DirectOnlyConfirmed: confirmed}, nil
+	return Document{Version: stored.Version, Config: cfg, Inbound: stored.Inbound}, nil
 }
 
 func DefaultDirectory() (string, error) {
@@ -376,5 +323,5 @@ func brokenBackup(path string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(path+".broken-"+fmt.Sprint(time.Now().UnixNano()), data)
+	return atomicfile.Write(path+".broken-"+fmt.Sprint(time.Now().UnixNano()), data)
 }

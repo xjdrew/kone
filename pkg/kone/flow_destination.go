@@ -3,14 +3,15 @@ package kone
 import (
 	"context"
 	"errors"
-	"github.com/miekg/dns"
-	M "github.com/sagernet/sing/common/metadata"
 	"net"
 	"strconv"
 	"time"
+
+	"github.com/miekg/dns"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
-func (h *flowHandler) resolveLayeredDestination(ctx context.Context, s *runtimeSnapshot, destination M.Socksaddr, udp bool, observation *ObservedFlow) (flowTarget, error) {
+func (h *flowHandler) resolveDestination(ctx context.Context, s *runtimeSnapshot, destination M.Socksaddr, udp bool, observation *ObservedFlow) (flowTarget, error) {
 	target := flowTarget{}
 	defer func() {
 		if observation != nil {
@@ -78,11 +79,11 @@ func (h *flowHandler) resolveLayeredDestination(ctx context.Context, s *runtimeS
 		return target, ErrRejected
 	}
 	if udp {
-		var err error
-		target.outbound, err = s.outbounds.UDPOutbound(target.outbound)
+		effective, err := s.outbounds.UDPOutbound(target.outbound)
 		if err != nil {
 			return target, err
 		}
+		target.outbound = effective
 	}
 	if len(target.decision.Candidates) > 0 {
 		host = target.decision.Candidates[0]

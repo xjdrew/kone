@@ -2,25 +2,24 @@ package integration
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/require"
-	"github.com/xjdrew/kone/pkg/control"
-	"github.com/xjdrew/kone/pkg/kone"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/xjdrew/kone/pkg/connectionhealth"
+	"github.com/xjdrew/kone/pkg/control"
 )
 
 func TestConnectionHealthHTTPHandlesPausedDNSFailureAndPersistsAcrossManagerRestart(t *testing.T) {
 	directory := t.TempDir()
 	now := time.Now()
-	state := kone.HealthState{Status: "paused", Entries: []kone.HealthIncident{{ID: 1, Generation: 2, Domain: "x.com", Status: "attention", Reason: "dns_failed", First: now, Last: now, Results: []kone.HealthResult{{Protocol: "dns", Source: "business", Status: "failed", DNSCode: "SERVFAIL", Time: now}}}}, Total: 1}
-	data, err := json.Marshal(state)
+	state := connectionhealth.State{Status: "paused", Entries: []connectionhealth.Incident{{ID: 1, Generation: 2, Domain: "x.com", Status: "attention", Reason: "dns_failed", First: now, Last: now, Results: []connectionhealth.Result{{Protocol: "dns", Source: "business", Status: "failed", DNSCode: "SERVFAIL", Time: now}}}}, Total: 1}
+	err := connectionhealth.Save(filepath.Join(directory, "connection-health.json"), state)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(directory, "connection-health.json"), data, 0600))
 	manager, err := control.New(control.Options{Directory: directory})
 	require.NoError(t, err)
 	defer manager.Close()

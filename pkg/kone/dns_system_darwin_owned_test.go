@@ -53,7 +53,10 @@ func TestDarwinDNSDiscoveryExcludesOnlyVerifiedOwnedResolverAcrossProcesses(t *t
 	require.Len(t, reads, 2)
 	for _, system := range []bool{false, true} {
 		cfg := defaultConfig().DNS
-		cfg.System = system
+		cfg.Mode = ""
+		if system {
+			cfg.Mode = "host"
+		}
 		cfg.Servers = []string{"127.0.0.1:1053"}
 		merged := mergeSystemDNSContext(cfg, observed, nil)
 		require.Equal(t, []string{"192.0.2.53:53"}, merged.Servers, "both a second CLI and a privileged helper must avoid recursive capture")
@@ -166,7 +169,7 @@ func TestDarwinDNSOwnedCaptureWithoutOriginalDefaultRequiresManualConfiguration(
 	merged := mergeSystemDNSContext(cfg, observed, nil)
 	require.Empty(t, merged.Servers)
 	require.True(t, merged.SystemContext.RequireManual)
-	_, err = NewDns(testEngine(t), merged)
+	_, err = NewDNS(testEngine(t), merged)
 	require.ErrorContains(t, err, "requires explicit")
 }
 

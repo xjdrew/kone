@@ -1,7 +1,6 @@
 package kone
 
 import (
-	"net"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ func TestDNSSnapshotDropsExpiredRealEvidenceWithoutTouchingMapping(t *testing.T)
 	snapshot.rule = NewRule(cfg.Rule, cfg.Outbounds)
 	one.policy.Store(&snapshot)
 	record := one.dnsTable.Set("cached.example", "office")
-	one.dnsTable.SetRealIP(record.Hostname, &dns.Msg{Answer: []dns.RR{&dns.A{Hdr: dns.RR_Header{Ttl: 60}, A: net.ParseIP("192.0.2.9")}}})
+	one.dnsTable.SetRealIP(record.Hostname, layeredAnswer(record.Hostname, "192.0.2.9"))
 	_, current := one.DNSSnapshot()
 	require.Equal(t, BuiltinDirect, current[record.Hostname].Proxy)
 	require.Equal(t, "192.0.2.9", current[record.Hostname].RealIP.String())
@@ -33,7 +32,7 @@ func TestDNSSnapshotDropsExpiredRealEvidenceWithoutTouchingMapping(t *testing.T)
 	_, displayed := one.DNSSnapshot()
 	require.Nil(t, displayed[record.Hostname].RealIP)
 	require.Nil(t, displayed[record.Hostname].resolved)
-	require.Equal(t, "office", displayed[record.Hostname].Proxy, "only current domain evidence remains available for display")
+	require.Equal(t, CaptureOutbound, displayed[record.Hostname].Proxy, "only current domain evidence remains available for display")
 	require.Equal(t, record.IP.String(), displayed[record.Hostname].IP.String())
 	one.dnsTable.recordsLock.Lock()
 	internal := cloneRecord(one.dnsTable.records[record.Hostname])

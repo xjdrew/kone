@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/miekg/dns"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	"github.com/stretchr/testify/require"
@@ -83,10 +82,10 @@ func TestUDPPolicyBeforeResolutionAndSnapshotReload(t *testing.T) {
 	destination := M.SocksaddrFromNet(&net.UDPAddr{IP: record.IP, Port: 443})
 	old := one.policy.Load()
 	_, policy, err := one.flows.destination(context.Background(), old, destination, true)
-	require.ErrorIs(t, err, ErrUDPUnsupported, "must reject before upstream DNS is needed")
+	require.ErrorIs(t, err, ErrUDPUnsupported, "verified DNS evidence precedes outbound capability checks")
 	require.Equal(t, "A", policy)
-	require.Nil(t, one.dnsTable.Get(record.Hostname).RealIP)
-	one.dnsTable.SetRealIP(record.Hostname, &dns.Msg{Answer: []dns.RR{&dns.A{Hdr: dns.RR_Header{Ttl: 60}, A: net.IPv4(192, 0, 2, 9)}}})
+	require.NotNil(t, one.dnsTable.Get(record.Hostname).RealIP)
+	one.dnsTable.SetRealIP(record.Hostname, layeredAnswer(record.Hostname, "192.0.2.9"))
 	cfg := one.Snapshot().Config
 	cfg.Outbounds[0].UDPFallback = BuiltinDirect
 	require.NoError(t, one.Reload(cfg))

@@ -38,8 +38,6 @@ func TestResetConfigurationRestoresAllManagedDefaults(t *testing.T) {
 	requestValue.Config["core"].(map[string]any)["auto-route"] = true
 	requestValue.Config["core"].(map[string]any)["outbound-interface"] = "fixture-uplink"
 	requestValue.Config["outbounds"] = []map[string]any{{"name": "proxy", "url": "socks5://user:secret@127.0.0.1:1080"}}
-	confirmed := true
-	requestValue.DirectOnlyConfirmed = &confirmed
 	_, err := c.Save(requestValue)
 	require.NoError(t, err)
 	installResetGeoIP(t, c)
@@ -58,7 +56,6 @@ func TestResetConfigurationRestoresAllManagedDefaults(t *testing.T) {
 	require.False(t, c.State().CaptureLocked)
 	require.Equal(t, Inbound{ID: "tun-main", Name: "TUN", Enabled: true}, c.doc.Inbound)
 	require.Equal(t, jsonConfig(managementDefaults()), jsonConfig(c.doc.Config))
-	require.False(t, c.doc.DirectOnlyConfirmed)
 	require.Empty(t, c.doc.Config.Outbounds)
 	require.Equal(t, []string{"info", "info"}, levels)
 	require.Equal(t, false, c.LANStatus()["enabled"])

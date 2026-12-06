@@ -67,7 +67,7 @@ func TestFailedOpenTypedNilNeverPanics(t *testing.T) {
 				var pointer *memoryDevice
 				result = pointer
 			}
-			one, err := FromConfig(parseTestConfig(t, ""), WithNetwork(openResultNetwork{n, result, original}))
+			one, err := FromConfig(parseTestConfig(t, ""), WithNetwork(openResultNetwork{n, result, original}), WithFakeIPDirectory(t.TempDir()+"/ledger"))
 			require.NoError(t, err)
 			require.NotPanics(t, func() { err = one.Run(context.Background()) })
 			if original != nil {
@@ -81,7 +81,7 @@ func TestFailedOpenTypedNilNeverPanics(t *testing.T) {
 	}
 	n := newMemoryNetwork()
 	original := errors.New("partial open failed")
-	one, err := FromConfig(parseTestConfig(t, ""), WithNetwork(openResultNetwork{n, n.device, original}))
+	one, err := FromConfig(parseTestConfig(t, ""), WithNetwork(openResultNetwork{n, n.device, original}), WithFakeIPDirectory(t.TempDir()+"/ledger"))
 	require.NoError(t, err)
 	require.ErrorIs(t, one.Run(context.Background()), original)
 	require.Equal(t, int32(1), n.device.closes.Load())

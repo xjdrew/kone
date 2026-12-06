@@ -18,7 +18,6 @@ import (
 
 func TestSystemDNSLayeredPersistentIdentityAndPinnedProxyTarget(t *testing.T) {
 	cfg := systemConfig(t)
-	cfg.Policy.RuleVersion = 2
 	cfg.DNS.PersistentFakeIP = true
 	cfg.DNS.RetiredPools = []string{"10.209.0.0/24"}
 	upstream := domainRuleDNSListeners(t, dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {

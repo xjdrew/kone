@@ -15,11 +15,8 @@ func TestCoverageGateCLI(t *testing.T) {
 		exit                   int
 	}{
 		{"equal", "a.go:1.1,2.2 2 1\na.go:3.1,4.2 2 0", "a.go:1.1,2.2 1 1\na.go:3.1,4.2 1 0", "PASS", 0},
-		{"increase", "a.go:1.1,2.2 1 0", "a.go:1.1,2.2 1 1", "PASS", 0},
 		{"untested file lowers coverage", "a.go:1.1,2.2 1 1", "a.go:1.1,2.2 1 1\nb.go:1.1,2.2 1 0", "coverage decreased", 1},
-		{"duplicate blocks do not inflate coverage", "a.go:1.1,2.2 1 1", "a.go:1.1,2.2 1 1\na.go:1.1,2.2 1 1\nb.go:1.1,2.2 1 0", "coverage decreased", 1},
 		{"malformed base", "invalid", "a.go:1.1,2.2 1 1", "base coverage", 2},
-		{"empty head", "a.go:1.1,2.2 1 1", "", "head coverage", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

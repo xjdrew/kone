@@ -85,62 +85,6 @@ func TestSlowProbeProgressHasGlobalBoundsAndCannotBlockCriticalIPC(t *testing.T)
 	}
 }
 
-type LegacyProbeRequest struct {
-	ID, Outbound, Target string
-	TLS                  bool
-	ExpectedVersion      uint64
-	TimeoutMS            int64
-	Deadline             time.Time
-}
-type legacyProbeService struct{}
-
-func (legacyProbeService) Probe(request LegacyProbeRequest, reply *kone.DiagnosticResult) error {
-	*reply = kone.DiagnosticResult{Target: request.Target, Status: "reachable"}
-	return nil
-}
-
-func TestNewRemoteProbeCanUseAnOlderHelperWithoutProgress(t *testing.T) {
-	left, right := net.Pipe()
-	defer left.Close()
-	defer right.Close()
-	server := rpc.NewServer()
-	require.NoError(t, server.RegisterName("Network", legacyProbeService{}))
-	go server.ServeConn(right)
-	client := rpc.NewClient(left)
-	defer client.Close()
-	engine := &RemoteEngine{client: client, requests: make(chan struct{}, 8)}
-	result, err := engine.ProbeDiagnosticVersion(t.Context(), "office", "example.com:443", false, 7)
-	require.NoError(t, err)
-	require.Equal(t, "reachable", result.Status)
-	require.Empty(t, engine.probeObservers, "completion must release per-request observers")
-}
-
-type legacyTCPProbeCounter struct{ calls atomic.Int32 }
-
-func (service *legacyTCPProbeCounter) Probe(_ LegacyProbeRequest, reply *kone.DiagnosticResult) error {
-	service.calls.Add(1)
-	*reply = kone.DiagnosticResult{Protocol: "tcp", Status: "reachable"}
-	return nil
-}
-
-func TestUDPDiagnosticCannotBeSilentlyDowngradedByAnOlderHelper(t *testing.T) {
-	left, right := net.Pipe()
-	defer left.Close()
-	defer right.Close()
-	legacy := &legacyTCPProbeCounter{}
-	server := rpc.NewServer()
-	require.NoError(t, server.RegisterName("Network", legacy))
-	go server.ServeConn(right)
-	client := rpc.NewClient(left)
-	defer client.Close()
-	engine := &RemoteEngine{client: client, requests: make(chan struct{}, 8)}
-	_, err := engine.ProbeDiagnosticRequestVersion(t.Context(), kone.BuiltinDirect, "127.0.0.1:53", kone.DiagnosticOptions{Protocol: "udp"}, 7)
-	require.ErrorContains(t, err, "ProbeUDP")
-	require.Zero(t, legacy.calls.Load(), "an ignored new gob field must not cause an unauthorized TCP probe")
-	require.Empty(t, engine.probeObservers)
-	require.Error(t, (&helperService{}).ProbeUDP(ProbeRequest{}, &kone.DiagnosticResult{}), "the UDP-only method cannot accept an implicit TCP request")
-}
-
 func TestProbeProgressWireSnapshotDropsSensitiveAndMutableFields(t *testing.T) {
 	latency := int64(12)
 	input := kone.DiagnosticResult{Protocol: "udp", Target: "private-target", Outbound: "private-name", Message: "private-detail", ConnectLatencyMS: &latency, Host: kone.DiagnosticHost{Address: "http://user:private-key@host:80"}, Protocols: kone.DiagnosticProtocols{TCP: kone.DiagnosticCheck{Message: "http://user:private-key@host:80"}}}
@@ -155,30 +99,6 @@ func TestProbeProgressWireSnapshotDropsSensitiveAndMutableFields(t *testing.T) {
 		require.NotContains(t, string(encoded), secret)
 	}
 	require.True(t, strings.Contains(string(encoded), "redacted"))
-}
-
-type oldProbeCallbacks struct{}
-
-func (oldProbeCallbacks) Device(DeviceIdentity, *Empty) error { return nil }
-
-func TestHelperDisablesOptionalProgressWhenOlderCallbacksHaveNoMethod(t *testing.T) {
-	left, right := net.Pipe()
-	defer left.Close()
-	defer right.Close()
-	server := rpc.NewServer()
-	require.NoError(t, server.RegisterName("Callbacks", oldProbeCallbacks{}))
-	go server.ServeConn(right)
-	client := rpc.NewClient(left)
-	defer client.Close()
-	progress := helperProbeProgress{client: client, id: "optional", slots: make(chan struct{}, 1)}
-	progress.publish(t.Context(), kone.DiagnosticResult{})
-	require.Eventually(t, func() bool {
-		progress.publish(t.Context(), kone.DiagnosticResult{})
-		return progress.disabled
-	}, time.Second, time.Millisecond)
-	require.Equal(t, uint64(1), progress.sequence, "do not repeatedly send an unsupported optional callback")
-	var reply Empty
-	require.NoError(t, client.Call("Callbacks.Device", DeviceIdentity{Name: "owned", Index: 1, Known: true}, &reply))
 }
 
 func TestZeroMillisecondMeasurementSurvivesTheHelperGobBoundary(t *testing.T) {

@@ -22,6 +22,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/xjdrew/kone/pkg/internal/atomicfile"
 )
 
 // remoteListenerKey distinguishes remote HTTP from the trusted loopback console.
@@ -358,10 +360,10 @@ func (c *Controller) lanCertificate(ips ...net.IP) (tls.Certificate, string, err
 		caPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 		rawKey, _ := x509.MarshalECPrivateKey(key)
 		keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: rawKey})
-		if err = atomicWrite(keyPath, keyPEM); err != nil {
+		if err = atomicfile.Write(keyPath, keyPEM); err != nil {
 			return tls.Certificate{}, "", err
 		}
-		if err = atomicWrite(caPath, caPEM); err != nil {
+		if err = atomicfile.Write(caPath, caPEM); err != nil {
 			return tls.Certificate{}, "", err
 		}
 	}

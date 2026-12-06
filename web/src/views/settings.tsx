@@ -30,7 +30,7 @@ export function SettingsView() {
             tone="quiet"
             onClick={() => {
               void navigate({
-                href: String(context.workspace.get("returnHref") || "/traffic?view=overview"),
+                href: String(context.workspace.get("returnHref") || "/traffic"),
               });
             }}
           >

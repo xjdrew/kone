@@ -27,7 +27,7 @@ func TestConcurrentSnapshotGenerations(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < 100; i++ {
 				s := one.policy.Load()
-				target := s.rule.Proxy("example.com")
+				target := s.rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9"))
 				if s.version > 1 && ((outboundByName(s.cfg, "A").URL == outboundByName(a, "A").URL && target != "A") || (outboundByName(s.cfg, "A").URL == outboundByName(b, "A").URL && target != "B")) {
 					t.Error("mixed policy generation")
 					return
@@ -48,7 +48,7 @@ func TestConcurrentSnapshotGenerations(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, uint64(101), one.Snapshot().Version)
 	require.Equal(t, "http://Proxy.Example.com:8080", outboundByName(initial.cfg, "A").URL)
-	require.Equal(t, "A", initial.rule.Proxy("example.com"))
+	require.Equal(t, "A", initial.rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9")))
 }
 
 func TestReloadDoesNotWaitForUpstreamDNS(t *testing.T) {

@@ -21,9 +21,9 @@ import (
 )
 
 const (
-	HTTP_PROXY  = "http_proxy"
-	HTTPS_PROXY = "https_proxy"
-	SOCKS_PROXY = "socks_proxy"
+	HTTPProxyEnv  = "http_proxy"
+	HTTPSProxyEnv = "https_proxy"
+	SOCKSProxyEnv = "socks_proxy"
 )
 
 type GeneralConfig struct {
@@ -46,7 +46,6 @@ type DNSConfig struct {
 	RetiredPools     []string         `toml:"retired-fake-ip-pools,omitempty"`
 	Mode             string           `toml:"mode,omitempty"`
 	ListenAddress    string           `toml:"listen-address,omitempty"`
-	System           bool             `toml:"system"`
 	ListenPort       uint16           `toml:"listen-port"`
 	TTL              uint             `toml:"ttl"`
 	PacketSize       uint16           `toml:"packet-size"`
@@ -60,12 +59,7 @@ type DNSConfig struct {
 	SystemContext    DNSSystemContext `toml:"-"`
 }
 
-func (cfg DNSConfig) SystemEnabled() bool {
-	if cfg.Mode != "" {
-		return cfg.Mode == "host"
-	}
-	return cfg.System
-}
+func (cfg DNSConfig) SystemEnabled() bool { return cfg.Mode == "host" }
 
 // PublicDNSDefaults are used only when automatic system discovery has no usable
 // upstream. Explicit user servers and private split-DNS routes never fall back.
@@ -139,8 +133,8 @@ func defaultConfig() *KoneConfig {
 		General: GeneralConfig{LogLevel: "info", LogFormat: "text"},
 		Core:    CoreConfig{Network: "10.192.0.1/16", Stack: "system"},
 		GeoIP:   GeoIPConfig{Provider: "builtin"},
-		DNS: DNSConfig{ListenPort: DnsDefaultPort, TTL: DnsDefaultTtl, PacketSize: DnsDefaultPacketSize,
-			ReadTimeout: DnsDefaultReadTimeout, WriteTimeout: DnsDefaultWriteTimeout, HistoryLimit: 512, HistoryRetention: 3600, CacheLimit: 1024},
+		DNS: DNSConfig{ListenPort: DNSDefaultPort, TTL: DNSDefaultTTL, PacketSize: DNSDefaultPacketSize,
+			ReadTimeout: DNSDefaultReadTimeout, WriteTimeout: DNSDefaultWriteTimeout, HistoryLimit: 512, HistoryRetention: 3600, CacheLimit: 1024},
 	}
 }
 
@@ -152,7 +146,7 @@ func ParseConfig(source any) (*KoneConfig, error) { return parseConfig(source, t
 // Desktop settings are explicit, durable and independent of the launch shell.
 func ParseManagedConfig(source any) (*KoneConfig, error) { return parseConfig(source, false) }
 
-func DefaultConfig() *KoneConfig { return cloneConfig(defaultConfig()) }
+func DefaultConfig() *KoneConfig { return defaultConfig().Clone() }
 
 func parseConfig(source any, environment bool) (*KoneConfig, error) {
 	var data []byte
@@ -200,7 +194,7 @@ func parseConfig(source any, environment bool) (*KoneConfig, error) {
 	if _, err := validateOutbounds(cfg.Outbounds); err != nil {
 		return nil, err
 	}
-	for _, key := range []string{HTTP_PROXY, HTTPS_PROXY, SOCKS_PROXY} {
+	for _, key := range []string{HTTPProxyEnv, HTTPSProxyEnv, SOCKSProxyEnv} {
 		if !environment {
 			break
 		}
@@ -231,10 +225,10 @@ func parseConfig(source any, environment bool) (*KoneConfig, error) {
 			}
 			outbound.CheckTarget = target
 		}
-		if parsed, err := proxy.FromUrl(outbound.URL); err == nil {
+		if parsed, err := proxy.FromURL(outbound.URL); err == nil {
 			original, err := url.Parse(outbound.URL)
 			if err == nil && original.Port() == "" {
-				original.Host = parsed.Url.Host
+				original.Host = parsed.URL.Host
 				outbound.URL = original.String()
 			}
 		}
@@ -271,46 +265,6 @@ func parseConfig(source any, environment bool) (*KoneConfig, error) {
 	return cfg, nil
 }
 
-func validateOutbounds(config []OutboundConfig) (map[string]OutboundType, error) {
-	ids := map[string]bool{}
-	types := builtinOutbounds()
-	for i, o := range config {
-		if o.ID != "" {
-			if ids[o.ID] || len(o.ID) > 128 || strings.ContainsAny(o.ID, "\x00\r\n\t ") {
-				return nil, fmt.Errorf("outbounds[%d]: id must be unique and contain no whitespace or control characters", i+1)
-			}
-			ids[o.ID] = true
-		}
-		fail := func(reason string) error { return fmt.Errorf("outbounds[%d]: %s", i+1, reason) }
-		if o.Name == "" || strings.TrimSpace(o.Name) != o.Name || strings.ContainsAny(o.Name, "\x00\r\n\t") {
-			return nil, fail("name must be nonempty with no surrounding whitespace or control characters")
-		}
-		for name := range builtinOutbounds() {
-			if strings.EqualFold(o.Name, name) {
-				return nil, fail("name is reserved for built-in outbound " + name)
-			}
-		}
-		if _, exists := types[o.Name]; exists {
-			return nil, fail("duplicate outbound name " + o.Name)
-		}
-		if _, err := proxy.FromUrl(o.URL); err != nil {
-			return nil, fail("invalid proxy URL (expected http, https, socks5 or ss with a host and optional port)")
-		}
-		// Keep fallback targets terminal: never recurse through another
-		// unsupported proxy or a cycle.
-		if o.UDPFallback != "" && o.UDPFallback != BuiltinDirect && o.UDPFallback != BuiltinReject {
-			return nil, fail("udp-fallback must be direct or reject")
-		}
-		if o.CheckTarget != "" {
-			if _, err := NormalizeConnectionTarget(o.CheckTarget); err != nil {
-				return nil, fail("check-target requires a valid domain/IP and an optional port (default 80)")
-			}
-		}
-		types[o.Name] = OutboundProxy
-	}
-	return types, nil
-}
-
 // Resolve automatic upstreams before opening the TUN, while preserving the
 // empty configured list so reload cannot rediscover our own virtual DNS.
 func effectiveDNSConfig(cfg DNSConfig, read func() ([]string, error)) (DNSConfig, error) {
@@ -318,7 +272,7 @@ func effectiveDNSConfig(cfg DNSConfig, read func() ([]string, error)) (DNSConfig
 	if len(cfg.Servers) == 0 {
 		servers, err := read()
 		if err != nil || len(servers) == 0 {
-			if cfg.Mode != "" || cfg.SystemEnabled() {
+			if cfg.Mode != "" {
 				cfg.Servers = PublicDNSDefaults()
 				cfg.SystemContext.PublicFallback = true
 				cfg.SystemContext.Source = "public_fallback"
@@ -437,86 +391,8 @@ func (cfg *KoneConfig) Validate() error {
 	if cfg.General.LogFormat != "text" && cfg.General.LogFormat != "json" {
 		return errors.New("general.log-format must be text or json")
 	}
-	if cfg.DNS.ListenPort == 0 {
-		return errors.New("dns.listen-port must be nonzero")
-	}
-	if cfg.DNS.PersistentFakeIP && cfg.Policy.RuleVersion != 2 {
-		return errors.New("persistent Fake-IP ownership requires policy.rule-version = 2")
-	}
-	if len(cfg.DNS.RetiredPools) > fakeLedgerPoolLimit || len(cfg.DNS.RetiredPools) > 0 && !cfg.DNS.PersistentFakeIP {
-		return errors.New("retired Fake-IP pools require bounded persistent ownership")
-	}
-	for _, value := range cfg.DNS.RetiredPools {
-		prefix, err := netip.ParsePrefix(value)
-		if err != nil || prefix != prefix.Masked() || NewDnsIPPool(prefix).Capacity() == 0 {
-			return errors.New("invalid retired Fake-IP pool")
-		}
-		for _, active := range []string{cfg.Core.Network, cfg.Core.IPv6Network} {
-			if pool, err := netip.ParsePrefix(active); err == nil && pool.Overlaps(prefix) {
-				return errors.New("active and retired Fake-IP pools must not overlap")
-			}
-		}
-	}
-	if cfg.DNS.Mode != "" && cfg.DNS.Mode != "host" && cfg.DNS.Mode != "gate" {
-		return errors.New("dns.mode must be host or gate")
-	}
-	if cfg.DNS.Mode == "gate" {
-		ip, err := netip.ParseAddr(cfg.DNS.ListenAddress)
-		if err != nil || ip.IsMulticast() {
-			return errors.New("gate DNS requires a local dns.listen-address")
-		}
-	}
-	if cfg.DNS.TTL == 0 || cfg.DNS.TTL > math.MaxUint32 {
-		return errors.New("dns.ttl must be between 1 and 4294967295 seconds")
-	}
-	if cfg.DNS.PacketSize < 512 {
-		return errors.New("dns.packet-size must be at least 512 bytes")
-	}
-	if cfg.DNS.ReadTimeout == 0 || cfg.DNS.ReadTimeout > 300 || cfg.DNS.WriteTimeout == 0 || cfg.DNS.WriteTimeout > 300 {
-		return errors.New("dns read/write timeouts must be between 1 and 300 seconds")
-	}
-	if cfg.DNS.HistoryLimit > 10000 || cfg.DNS.CacheLimit > 10000 {
-		return errors.New("dns history-limit and cache-limit must be between 0 and 10000")
-	}
-	if cfg.DNS.HistoryRetention == 0 || cfg.DNS.HistoryRetention > 86400 {
-		return errors.New("dns.history-retention must be between 1 and 86400 seconds")
-	}
-	if len(cfg.DNS.Servers) > 16 || len(cfg.DNS.Rules) > 64 {
-		return errors.New("DNS accepts at most 16 default servers and 64 split rules")
-	}
-	for i, server := range cfg.DNS.Servers {
-		normalized, err := normalizeDNSServer(server)
-		if err != nil {
-			return fmt.Errorf("dns.servers[%d]: %w", i+1, err)
-		}
-		host, _, _ := net.SplitHostPort(normalized)
-		ip, _ := netip.ParseAddr(host)
-		if ip.IsUnspecified() || ip.IsMulticast() || prefix.Contains(ip) || prefix6.IsValid() && prefix6.Contains(ip) {
-			return fmt.Errorf("dns.servers[%d] is invalid or routed into the virtual network", i+1)
-		}
-	}
-	seenDNSSuffixes := make(map[string]bool)
-	for i, route := range cfg.DNS.Rules {
-		suffix := normalizeDNSSuffix(route.Suffix)
-		key := dnsRouteKey(route)
-		if !validDNSSuffix(suffix) || seenDNSSuffixes[key] || len(route.Servers) == 0 && !(route.Automatic && route.Unavailable) || len(route.Servers) > 16 {
-			return fmt.Errorf("dns.rules[%d] requires a unique valid suffix and at least one server", i+1)
-		}
-		seenDNSSuffixes[key] = true
-		if len(route.Interface) > 256 || strings.TrimSpace(route.Interface) != route.Interface || strings.ContainsAny(route.Interface, "\x00\r\n\t\"'") || route.Interface != "" && route.Interface == cfg.Core.Tun {
-			return fmt.Errorf("dns.rules[%d].interface is invalid or names the TUN", i+1)
-		}
-		for j, server := range route.Servers {
-			normalized, err := normalizeDNSServer(server)
-			if err != nil {
-				return fmt.Errorf("dns.rules[%d].servers[%d]: %w", i+1, j+1, err)
-			}
-			host, _, _ := net.SplitHostPort(normalized)
-			ip, _ := netip.ParseAddr(host)
-			if ip.IsUnspecified() || ip.IsMulticast() || prefix.Contains(ip) || prefix6.IsValid() && prefix6.Contains(ip) {
-				return fmt.Errorf("dns.rules[%d].servers[%d] is invalid or routed into the virtual network", i+1, j+1)
-			}
-		}
+	if err := cfg.validateDNS(); err != nil {
+		return err
 	}
 	types, err := validateOutbounds(cfg.Outbounds)
 	if err != nil {
@@ -670,4 +546,92 @@ func (cfg *KoneConfig) RedactedTOML() ([]byte, error) {
 		copy.Outbounds[i].URL = u.String()
 	}
 	return toml.Marshal(&copy)
+}
+
+// validateDNS checks the resolver snapshot after system discovery without
+// recompiling unchanged outbounds and rules.
+func (cfg *KoneConfig) validateDNS() error {
+	prefix, _ := netip.ParsePrefix(cfg.Core.Network)
+	prefix6, _ := netip.ParsePrefix(cfg.Core.IPv6Network)
+	if cfg.DNS.ListenPort == 0 {
+		return errors.New("dns.listen-port must be nonzero")
+	}
+
+	if len(cfg.DNS.RetiredPools) > fakeLedgerPoolLimit || len(cfg.DNS.RetiredPools) > 0 && !cfg.DNS.PersistentFakeIP {
+		return errors.New("retired Fake-IP pools require bounded persistent ownership")
+	}
+	for _, value := range cfg.DNS.RetiredPools {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil || prefix != prefix.Masked() || NewDNSIPPool(prefix).Capacity() == 0 {
+			return errors.New("invalid retired Fake-IP pool")
+		}
+		for _, active := range []string{cfg.Core.Network, cfg.Core.IPv6Network} {
+			if pool, err := netip.ParsePrefix(active); err == nil && pool.Overlaps(prefix) {
+				return errors.New("active and retired Fake-IP pools must not overlap")
+			}
+		}
+	}
+	if cfg.DNS.Mode != "" && cfg.DNS.Mode != "host" && cfg.DNS.Mode != "gate" {
+		return errors.New("dns.mode must be host or gate")
+	}
+	if cfg.DNS.Mode == "gate" {
+		ip, err := netip.ParseAddr(cfg.DNS.ListenAddress)
+		if err != nil || ip.IsMulticast() {
+			return errors.New("gate DNS requires a local dns.listen-address")
+		}
+	}
+	if cfg.DNS.TTL == 0 || cfg.DNS.TTL > math.MaxUint32 {
+		return errors.New("dns.ttl must be between 1 and 4294967295 seconds")
+	}
+	if cfg.DNS.PacketSize < 512 {
+		return errors.New("dns.packet-size must be at least 512 bytes")
+	}
+	if cfg.DNS.ReadTimeout == 0 || cfg.DNS.ReadTimeout > 300 || cfg.DNS.WriteTimeout == 0 || cfg.DNS.WriteTimeout > 300 {
+		return errors.New("dns read/write timeouts must be between 1 and 300 seconds")
+	}
+	if cfg.DNS.HistoryLimit > 10000 || cfg.DNS.CacheLimit > 10000 {
+		return errors.New("dns history-limit and cache-limit must be between 0 and 10000")
+	}
+	if cfg.DNS.HistoryRetention == 0 || cfg.DNS.HistoryRetention > 86400 {
+		return errors.New("dns.history-retention must be between 1 and 86400 seconds")
+	}
+	if len(cfg.DNS.Servers) > 16 || len(cfg.DNS.Rules) > 64 {
+		return errors.New("DNS accepts at most 16 default servers and 64 split rules")
+	}
+	for i, server := range cfg.DNS.Servers {
+		normalized, err := normalizeDNSServer(server)
+		if err != nil {
+			return fmt.Errorf("dns.servers[%d]: %w", i+1, err)
+		}
+		host, _, _ := net.SplitHostPort(normalized)
+		ip, _ := netip.ParseAddr(host)
+		if ip.IsUnspecified() || ip.IsMulticast() || prefix.Contains(ip) || prefix6.IsValid() && prefix6.Contains(ip) {
+			return fmt.Errorf("dns.servers[%d] is invalid or routed into the virtual network", i+1)
+		}
+	}
+	seenDNSSuffixes := make(map[string]bool)
+	for i, route := range cfg.DNS.Rules {
+		suffix := normalizeDNSSuffix(route.Suffix)
+		key := dnsRouteKey(route)
+		if !validDNSSuffix(suffix) || seenDNSSuffixes[key] || len(route.Servers) == 0 && !(route.Automatic && route.Unavailable) || len(route.Servers) > 16 {
+			return fmt.Errorf("dns.rules[%d] requires a unique valid suffix and at least one server", i+1)
+		}
+		seenDNSSuffixes[key] = true
+		if len(route.Interface) > 256 || strings.TrimSpace(route.Interface) != route.Interface || strings.ContainsAny(route.Interface, "\x00\r\n\t\"'") || route.Interface != "" && route.Interface == cfg.Core.Tun {
+			return fmt.Errorf("dns.rules[%d].interface is invalid or names the TUN", i+1)
+		}
+		for j, server := range route.Servers {
+			normalized, err := normalizeDNSServer(server)
+			if err != nil {
+				return fmt.Errorf("dns.rules[%d].servers[%d]: %w", i+1, j+1, err)
+			}
+			host, _, _ := net.SplitHostPort(normalized)
+			ip, _ := netip.ParseAddr(host)
+			if ip.IsUnspecified() || ip.IsMulticast() || prefix.Contains(ip) || prefix6.IsValid() && prefix6.Contains(ip) {
+				return fmt.Errorf("dns.rules[%d].servers[%d] is invalid or routed into the virtual network", i+1, j+1)
+			}
+		}
+	}
+
+	return nil
 }

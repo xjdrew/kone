@@ -117,8 +117,8 @@ func TestManagementConfigurationCaptureAndPauseEndToEnd(t *testing.T) {
 	inbound := doc["inbound"].(map[string]any)
 	inbound["enabled"] = true
 	// A saved policy can omit mode; changing Smart must not implicitly set it.
-	doc["config"].(map[string]any)["policy"] = map[string]any{"rule-version": 2}
-	status, _ = call("PUT", "config", map[string]any{"base_version": doc["version"], "config": doc["config"], "inbound": inbound, "direct_only_confirmed": true})
+	doc["config"].(map[string]any)["policy"] = map[string]any{}
+	status, _ = call("PUT", "config", map[string]any{"base_version": doc["version"], "config": doc["config"], "inbound": inbound})
 	require.Equal(t, 200, status)
 	for _, action := range []string{"start", "pause", "start", "stop"} {
 		status, operation := call("POST", "lifecycle/"+action, nil)
@@ -137,7 +137,11 @@ func TestManagementConfigurationCaptureAndPauseEndToEnd(t *testing.T) {
 				status, live := call("GET", "config", nil)
 				require.Equal(t, 200, status)
 				config := live["config"].(map[string]any)
-				policy := config["policy"].(map[string]any)
+				policy, _ := config["policy"].(map[string]any)
+				if policy == nil {
+					policy = map[string]any{}
+					config["policy"] = policy
+				}
 				require.Empty(t, policy["mode"])
 				policy["smart"] = map[string]any{"auto-enabled": enabled}
 				status, saved := call("PUT", "config", map[string]any{"base_version": live["version"], "config": config, "inbound": live["inbound"]})

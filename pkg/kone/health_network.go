@@ -26,7 +26,7 @@ var smartExcludedNetworks = func() []netip.Prefix {
 	return result
 }()
 
-func smartPublicTarget(snapshot *runtimeSnapshot, ip netip.Addr) bool {
+func publicProbeTarget(snapshot *runtimeSnapshot, ip netip.Addr) bool {
 	ip = ip.Unmap()
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.Zone() != "" {
 		return false
@@ -52,7 +52,7 @@ func smartPublicTarget(snapshot *runtimeSnapshot, ip netip.Addr) bool {
 
 // Runs in the network owner, including CLI and privileged helper. No route or
 // resolver mutation. Failure blocks automatic probes until the engine restarts.
-func smartNetworkFingerprint(tun string) (string, error) {
+func healthNetworkFingerprint(tun string) (string, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return "", err
@@ -99,4 +99,16 @@ func smartNetworkFingerprint(tun string) (string, error) {
 	sort.Strings(values)
 	sum := sha256.Sum256([]byte(strings.Join(values, "\x00")))
 	return hex.EncodeToString(sum[:]), nil
+}
+
+func publicProbeDomain(domain string) bool {
+	if !validDNSSuffix(domain) || !strings.Contains(domain, ".") {
+		return false
+	}
+	for _, suffix := range []string{"local", "localhost", "internal", "lan", "home", "home.arpa", "invalid", "test", "onion", "alt", "arpa"} {
+		if domain == suffix || strings.HasSuffix(domain, "."+suffix) {
+			return false
+		}
+	}
+	return true
 }

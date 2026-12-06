@@ -71,6 +71,10 @@ func TestDNSUpstreamFailureStagesAndClientResponses(t *testing.T) {
 
 func TestDNSInputValidationEDNSBoundsAndUnavailablePool(t *testing.T) {
 	handler := dns.HandlerFunc(func(w dns.ResponseWriter, request *dns.Msg) {
+		if request.Question[0].Qtype == dns.TypeA || request.Question[0].Qtype == dns.TypeAAAA {
+			_ = w.WriteMsg(testDNSAnswer(request))
+			return
+		}
 		response := new(dns.Msg)
 		response.SetReply(request)
 		response.Answer = []dns.RR{&dns.TXT{Hdr: dns.RR_Header{Name: request.Question[0].Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60}, Txt: []string{strings.Repeat("a", 250), strings.Repeat("b", 250), strings.Repeat("c", 250)}}}
@@ -98,14 +102,14 @@ func TestDNSInputValidationEDNSBoundsAndUnavailablePool(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "65400", one.DNSQueries()[0].Type)
 	address, subnet, _ := net.ParseCIDR("192.0.2.1/30")
-	one.dnsTable = NewDnsTable(address, subnet)
+	one.dnsTable = NewDNSTable(address, subnet)
 	one.dnsTable.Set("occupied.example", "office")
 	snapshot := *one.policy.Load()
 	snapshot.rule = NewRule([]RuleConfig{{Schema: "FINAL", Outbound: "office"}}, []OutboundConfig{{Name: "office", URL: "http://127.0.0.1:1"}})
 	one.policy.Store(&snapshot)
 	request.SetQuestion("pool-full.example.", dns.TypeA)
 	_, err = one.dns.HandleQuery(context.Background(), request, "udp", "client")
-	require.ErrorContains(t, err, "virtual IP pool exhausted")
+	require.ErrorContains(t, err, "virtual IP ownership could not be allocated")
 	request.SetQuestion("unconfigured.example.", dns.TypeAAAA)
 	reply, err := one.dns.doIPv4Query(request)
 	require.NoError(t, err)
@@ -176,7 +180,7 @@ func TestDNSByteBudgetReplacementAndIdleHistoryPruning(t *testing.T) {
 
 func TestDNSSystemCaptureRejectsRecursiveAndOverflowedScopes(t *testing.T) {
 	cfg := defaultConfig().DNS
-	cfg.System = true
+	cfg.Mode = "host"
 	observed := DNSSystemContext{
 		StubServers:    []string{"127.0.0.53:53"},
 		DefaultServers: []string{"127.0.0.53:53", "192.0.2.53:53"},

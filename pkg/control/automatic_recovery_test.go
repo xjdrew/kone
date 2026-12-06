@@ -40,7 +40,7 @@ func TestCaptureStartAutomaticallyMaintainsSafePreviousRecords(t *testing.T) {
 			callers.Wait()
 			require.Equal(t, int32(1), factoryCalls.Load(), "concurrent start requests share one capture epoch")
 			require.Equal(t, "running", c.State().State)
-			current, err := c.readRecoveryJournal(false)
+			current, err := c.readRecoveryJournal()
 			require.NoError(t, err)
 			require.NotEqual(t, "previous-safe-start", current.RunID)
 			require.NoError(t, c.Pause(t.Context()))

@@ -194,7 +194,7 @@ func TestSystemDarwinDNSGuidance(t *testing.T) {
 				})
 				upstream := darwinOriginalDNSFixture(t)
 				cfg := darwinSystemConfig(t, stack)
-				cfg.DNS.System = true
+				cfg.DNS.Mode = "host"
 				cfg.DNS.Servers = []string{upstream}
 				name := fmt.Sprintf("fake-%d-%d.kone-system.test", os.Getpid(), cfg.DNS.ListenPort)
 				cfg.Outbounds = []kone.OutboundConfig{{Name: "offline", URL: "http://127.0.0.1:1"}}

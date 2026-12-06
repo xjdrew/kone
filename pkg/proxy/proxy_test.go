@@ -14,12 +14,12 @@ import (
 
 func TestProxyURLValidation(t *testing.T) {
 	for _, raw := range []string{"http://localhost:", "http://localhost:bad", "http://:8080", "http://localhost:0", "socks5://localhost:65536", "ftp://localhost:21", "http://localhost:80/path", "http://localhost:80?secret=password"} {
-		if _, err := FromUrl(raw); err == nil {
+		if _, err := FromURL(raw); err == nil {
 			t.Errorf("accepted %q", raw)
 		}
 	}
 	for _, raw := range []string{"http://localhost:80", "https://user:password@example.com:443", "socks5://[::1]:1080"} {
-		if _, err := FromUrl(raw); err != nil {
+		if _, err := FromURL(raw); err != nil {
 			t.Errorf("%q: %v", raw, err)
 		}
 	}
@@ -27,15 +27,15 @@ func TestProxyURLValidation(t *testing.T) {
 
 func TestProxyURLsDefaultMissingPortWithoutChangingCredentials(t *testing.T) {
 	for _, raw := range []string{"http://proxy.example", "https://user:password@proxy.example", "socks5://[::1]", "ss://aes-128-gcm:password@proxy.example"} {
-		p, err := FromUrl(raw)
+		p, err := FromURL(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Url.Port() != "80" {
-			t.Fatalf("default port = %s", p.Url.Port())
+		if p.URL.Port() != "80" {
+			t.Fatalf("default port = %s", p.URL.Port())
 		}
-		if p.Url.User != nil {
-			password, _ := p.Url.User.Password()
+		if p.URL.User != nil {
+			password, _ := p.URL.User.Password()
 			if password != "password" {
 				t.Fatal("credentials changed")
 			}
@@ -67,7 +67,7 @@ func TestHTTPConnectPreservesBufferedPayload(t *testing.T) {
 		}
 		done <- err
 	}()
-	p, err := FromUrl("http://" + listener.Addr().String())
+	p, err := FromURL("http://" + listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestSOCKS5Connect(t *testing.T) {
 			if authenticated {
 				credentials = "alice:secret@"
 			}
-			p, err := FromUrl("socks5://" + credentials + ln.Addr().String())
+			p, err := FromURL("socks5://" + credentials + ln.Addr().String())
 			if err != nil {
 				t.Fatal(err)
 			}

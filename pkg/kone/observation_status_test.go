@@ -72,7 +72,7 @@ func TestFakeIPOwnershipSummaryDeduplicatesFamiliesAndRetainsRetiredPools(t *tes
 	require.NoError(t, err)
 	defer ledger.Close()
 	v4, v6, old := ledgerTable(t, "10.203.0.1/24"), ledgerTable(t, "fd00:203::1/120"), ledgerTable(t, "10.204.0.1/24")
-	for _, table := range []*DnsTable{v4, v6, old} {
+	for _, table := range []*DNSTable{v4, v6, old} {
 		require.NoError(t, ledger.register(table))
 	}
 	v4.Set("both.example", "office")

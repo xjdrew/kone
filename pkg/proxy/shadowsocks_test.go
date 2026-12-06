@@ -20,11 +20,11 @@ func TestShadowsocksURLValidationAndSupportedMethods(t *testing.T) {
 			if encoded {
 				userinfo = base64.RawURLEncoding.EncodeToString([]byte(method + ":private:password"))
 			}
-			p, err := FromUrl("ss://" + userinfo + "@127.0.0.1:8388/#profile")
+			p, err := FromURL("ss://" + userinfo + "@127.0.0.1:8388/#profile")
 			require.NoError(t, err)
 			require.True(t, p.SupportsUDP())
-			require.Equal(t, method, p.Url.User.Username())
-			password, ok := p.Url.User.Password()
+			require.Equal(t, method, p.URL.User.Username())
+			password, ok := p.URL.User.Password()
 			require.True(t, ok)
 			require.Equal(t, "private:password", password)
 		}
@@ -34,7 +34,7 @@ func TestShadowsocksURLValidationAndSupportedMethods(t *testing.T) {
 		"ss://invalid@127.0.0.1:8388", "ss://bm8tY29sb24@127.0.0.1:8388",
 		"ss://aes-128-gcm:private@127.0.0.1:8388/?plugin=external", "ss://aes-128-gcm:private@127.0.0.1:8388/path",
 	} {
-		_, err := FromUrl(raw)
+		_, err := FromURL(raw)
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), "private")
 	}
@@ -47,7 +47,7 @@ func TestShadowsocksHandshakeFailureClosesTransport(t *testing.T) {
 			defer peer.Close()
 			defer transport.Close()
 			marker := errors.New("injected SS handshake failure")
-			p, err := FromUrl("ss://aes-128-gcm:private@127.0.0.1:8388")
+			p, err := FromURL("ss://aes-128-gcm:private@127.0.0.1:8388")
 			require.NoError(t, err)
 			_, err = p.DialContextVia(context.Background(), "tcp", "remote.invalid:443", func(context.Context, string, string) (net.Conn, error) {
 				return handshakeFailureConn{Conn: transport, err: marker, stage: stage}, nil
@@ -61,7 +61,7 @@ func TestShadowsocksHandshakeFailureClosesTransport(t *testing.T) {
 }
 
 func TestShadowsocksCancelsPendingHandshakeAndAssociation(t *testing.T) {
-	p, err := FromUrl("ss://aes-128-gcm:private@127.0.0.1:8388")
+	p, err := FromURL("ss://aes-128-gcm:private@127.0.0.1:8388")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	transport, peer := net.Pipe()

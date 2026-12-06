@@ -21,35 +21,14 @@ import (
 
 	"github.com/miekg/dns"
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/xjdrew/kone/pkg/connectionhealth"
 )
 
-type HealthQuery struct {
-	Offset int
-	Limit  int
-	Status string
-	Search string
-}
-type HealthState struct {
-	Status      string           `json:"status"`
-	Error       string           `json:"error,omitempty"`
-	AutoEnabled bool             `json:"auto_enabled"`
-	Entries     []HealthIncident `json:"entries"`
-	Total       int              `json:"total"`
-	Dropped     uint64           `json:"dropped"`
-}
-type HealthAction struct {
-	Temporary  map[uint16]string `json:"temporary,omitempty"`
-	Action     string            `json:"action"`
-	Domain     string            `json:"domain"`
-	Scope      string            `json:"scope"`
-	Generation uint64            `json:"generation"`
-	Version    uint64            `json:"version"`
-}
 type healthEvent struct {
 	manual bool
 
 	domain, scope, reason string
-	result                HealthResult
+	result                connectionhealth.Result
 	message               *dns.Msg
 	version               uint64
 }
@@ -64,7 +43,7 @@ type healthChoice struct {
 	network  string
 }
 type healthEvidence struct {
-	results    []HealthResult
+	results    []connectionhealth.Result
 	proposed   map[uint16]healthChoice
 	version    uint64
 	generation uint64
@@ -84,7 +63,7 @@ type connectionHealth struct {
 
 	one            *One
 	mu             sync.Mutex
-	ledger         *HealthLedger
+	ledger         *connectionhealth.Ledger
 	events         chan healthEvent
 	jobs           chan healthEvent
 	pending        map[string]bool
@@ -100,14 +79,17 @@ type connectionHealth struct {
 	dropped        uint64
 	network        string
 	networkChecked time.Time
+	now            func() time.Time
+	recentAttempts []time.Time
 	tokens         float64
 	refill         time.Time
 }
 
 func newConnectionHealth(one *One) *connectionHealth {
-	ledger, _ := OpenHealthLedger("")
+	ledger, _ := connectionhealth.Open("")
 	h := &connectionHealth{one: one, probeDial: one.probeDiagnosticPlan, ledger: ledger, events: make(chan healthEvent, 128), jobs: make(chan healthEvent, 128), pending: map[string]bool{}, latest: map[string]healthEvent{}, due: map[string]time.Time{}, evidence: map[string]healthEvidence{}, choices: map[string]map[uint16]healthChoice{}, failures: map[string]time.Time{}, failureScopes: map[string]string{}, tokens: 6, refill: time.Now()}
-	h.networkSample = smartNetworkFingerprint
+	h.now = time.Now
+	h.networkSample = healthNetworkFingerprint
 	h.resolveLocal = func(ctx context.Context, domain string) (*dns.Msg, error) {
 		return one.dns.ResolveContext(context.WithValue(ctx, healthNativeDNSKey{}, true), domain)
 	}
@@ -172,8 +154,8 @@ func (h *connectionHealth) run(ctx context.Context) error {
 		}
 	}
 	defer release()
-	h.ledger.mu.Lock()
-	for key, entry := range h.ledger.entries {
+	for _, entry := range h.ledger.Export().Entries {
+		key := connectionhealth.Key(entry.Domain, entry.Scope)
 		if len(h.latest) >= 512 {
 			break
 		}
@@ -182,7 +164,6 @@ func (h *connectionHealth) run(ctx context.Context) error {
 			h.due[key] = time.Now()
 		}
 	}
-	h.ledger.mu.Unlock()
 	h.mu.Unlock()
 	var wg sync.WaitGroup
 	for range 2 {
@@ -217,9 +198,8 @@ func (h *connectionHealth) run(ctx context.Context) error {
 			if e.version != h.one.policy.Load().version {
 				continue
 			}
-			h.ledger.mu.Lock()
-			closedAt := h.ledger.entries[healthKey(e.domain, e.scope)].ClosedAt
-			h.ledger.mu.Unlock()
+			entry, _ := h.ledger.Get(e.domain, e.scope)
+			closedAt := entry.ClosedAt
 			if !closedAt.IsZero() && !e.result.Time.After(closedAt) {
 				continue
 			}
@@ -234,11 +214,11 @@ func (h *connectionHealth) run(ctx context.Context) error {
 				if e.reason == "business_failed" {
 					status = "observed"
 				}
-				if _, err := h.ledger.observe(e.domain, e.scope, e.reason, e.result, status); err != nil {
+				if _, err := h.ledger.Record(e.domain, e.scope, e.reason, e.result, status); err != nil {
 					h.storageError(err)
 				}
 			}
-			key := healthKey(e.domain, e.scope)
+			key := connectionhealth.Key(e.domain, e.scope)
 			h.mu.Lock()
 			if len(h.latest) < 512 || h.latest[key].domain != "" {
 				h.latest[key] = e
@@ -325,19 +305,25 @@ func (h *connectionHealth) storageError(err error) {
 	h.mu.Unlock()
 }
 func (h *connectionHealth) attempt(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	now := time.Now()
+	now := h.now()
 	h.tokens = min(6, h.tokens+now.Sub(h.refill).Seconds()/2)
 	h.refill = now
-	if ctx.Err() != nil || h.tokens < 1 {
+	h.recentAttempts = slices.DeleteFunc(h.recentAttempts, func(at time.Time) bool { return !at.After(now.Add(-time.Minute)) })
+	if h.tokens < 1 || len(h.recentAttempts) >= 30 {
 		return false
 	}
 	h.tokens--
+	h.recentAttempts = append(h.recentAttempts, now)
 	return true
 }
-func (h *connectionHealth) probe(ctx context.Context, s *runtimeSnapshot, outbound, domain string, port uint16, message *dns.Msg, manual ...bool) HealthResult {
-	r := HealthResult{Protocol: "tcp", Port: port, Source: "probe", Outbound: outbound, Status: "unknown", Time: time.Now()}
+
+func (h *connectionHealth) probe(ctx context.Context, s *runtimeSnapshot, outbound, domain string, port uint16, message *dns.Msg, manual ...bool) connectionhealth.Result {
+	r := connectionhealth.Result{Protocol: "tcp", Port: port, Source: "probe", Outbound: outbound, Status: "unknown", Time: time.Now()}
 
 	addresses := dnsAddresses(message)
 	if len(addresses) == 0 {
@@ -363,7 +349,7 @@ func (h *connectionHealth) probe(ctx context.Context, s *runtimeSnapshot, outbou
 			return r
 		}
 		ip, err := netip.ParseAddr(address)
-		if err != nil || (!smartPublicTarget(s, ip) && (len(manual) == 0 || !manual[0])) {
+		if err != nil || (!publicProbeTarget(s, ip) && (len(manual) == 0 || !manual[0])) {
 			continue
 		}
 		result, err := h.probeDial(ctx, outbound, net.JoinHostPort(address, strconv.Itoa(int(port))), port == 443 && net.ParseIP(domain) == nil, s.configurationVersion(), diagnosticProbePlan{serverName: domain})
@@ -434,12 +420,12 @@ func (h *connectionHealth) proxyResolve(ctx context.Context, s *runtimeSnapshot,
 	}
 	for _, alias := range aliases {
 		_, scope, _, err := h.one.dns.selectResolverRoute(alias)
-		if !smartDomain(alias) || scope != "" || err != nil {
+		if !publicProbeDomain(alias) || scope != "" || err != nil {
 			return nil, errors.New("proxy DNS alias outside automatic scope")
 		}
 	}
 	for _, ip := range addresses {
-		if !smartPublicTarget(s, ip) {
+		if !publicProbeTarget(s, ip) {
 			return nil, errors.New("proxy DNS target outside automatic scope")
 		}
 	}
@@ -462,9 +448,9 @@ func healthCandidateOutbounds(cfg *KoneConfig) []string {
 	}
 	return candidates
 }
-func healthSuccess(r HealthResult) bool { return r.Status == "reachable" }
+func healthSuccess(r connectionhealth.Result) bool { return r.Status == "reachable" }
 func (h *connectionHealth) check(e healthEvent) {
-	key := healthKey(e.domain, e.scope)
+	key := connectionhealth.Key(e.domain, e.scope)
 	h.mu.Lock()
 	parent := h.ctx
 	h.mu.Unlock()
@@ -476,13 +462,9 @@ func (h *connectionHealth) check(e healthEvent) {
 	if e.version != s.version {
 		return
 	}
-	h.ledger.mu.Lock()
-	prior := cloneHealthIncident(h.ledger.entries[key])
-	h.ledger.mu.Unlock()
+	prior, _ := h.ledger.Get(e.domain, e.scope)
 	if decision := s.rule.DecideDNS(e.domain, nil, "", 0); decision.Outbound == BuiltinReject && !decision.CaptureOnly && decision.Evidence != "dns_failed" {
-		h.ledger.mu.Lock()
-		entry, exists := h.ledger.entries[key]
-		h.ledger.mu.Unlock()
+		entry, exists := h.ledger.Get(e.domain, e.scope)
 		if exists && entry.Status == "attention" && h.one.policy.Load() == s {
 			if err := h.ledger.Resolve(e.domain, e.scope, entry.Generation, "policy", time.Now()); err != nil {
 				h.storageError(err)
@@ -498,7 +480,7 @@ func (h *connectionHealth) check(e healthEvent) {
 	// Passive private-scope failures are visible, but no public DNS query or
 	// automatic probe is issued for that scope.
 	_, route, _, routeErr := h.one.dns.selectResolverRoute(e.domain)
-	privateScope := e.scope != "" || route != "" || routeErr != nil || (!smartDomain(e.domain) && net.ParseIP(e.domain) == nil)
+	privateScope := e.scope != "" || route != "" || routeErr != nil || (!publicProbeDomain(e.domain) && net.ParseIP(e.domain) == nil)
 	if privateScope && !e.manual {
 		return
 	}
@@ -534,8 +516,8 @@ func (h *connectionHealth) check(e healthEvent) {
 	resolverCandidates := append([]string(nil), candidates...)
 	for _, port := range []uint16{80, 443} {
 		decision := s.rule.Decide(e.domain, "tcp", port)
-		if s.cfg.Policy.RuleVersion == 2 {
-			decision, _ = s.rule.layeredMatch("domain", []any{e.domain}, "tcp", port)
+		{
+			decision, _ = s.rule.matchPool("domain", []any{e.domain}, "tcp", port)
 		}
 		if decision.Outbound != CaptureOutbound && decision.Outbound != "" && decision.Outbound != BuiltinDirect && decision.Outbound != BuiltinReject && !slices.Contains(resolverCandidates, decision.Outbound) {
 			resolverCandidates = append([]string{decision.Outbound}, resolverCandidates...)
@@ -568,7 +550,7 @@ func (h *connectionHealth) check(e healthEvent) {
 	if !localDNSOK {
 		dnsStatus = "failed"
 	}
-	results := []HealthResult{{Protocol: "dns", Source: "probe", Status: dnsStatus, Stage: "dns", Time: time.Now()}}
+	results := []connectionhealth.Result{{Protocol: "dns", Source: "probe", Status: dnsStatus, Stage: "dns", Time: time.Now()}}
 	proposed := map[uint16]healthChoice{}
 	webReachable := false
 	effectiveDNSOK := localDNSOK
@@ -644,10 +626,9 @@ func (h *connectionHealth) check(e healthEvent) {
 	if ctx.Err() != nil || h.one.policy.Load() != s {
 		return
 	}
-	h.ledger.mu.Lock()
-	resolutionRevision := h.ledger.entries[key].ResolutionRevision
-	h.ledger.mu.Unlock()
-	if resolutionRevision != prior.ResolutionRevision {
+	current, _ := h.ledger.Get(e.domain, e.scope)
+	resolutionRevision := current.ResolutionRevision
+	if resolutionRevision != prior.ResolutionRevision || (prior.ID != 0 && current.ID != prior.ID) {
 		return
 	}
 	now := time.Now()
@@ -670,7 +651,7 @@ func (h *connectionHealth) check(e healthEvent) {
 		}
 	}
 	if effectiveDNSOK && !localDNSOK {
-		results = append(results, HealthResult{Protocol: "dns", Source: "effective", Status: "answered", Stage: "proxy_dns", Time: now})
+		results = append(results, connectionhealth.Result{Protocol: "dns", Source: "effective", Status: "answered", Stage: "proxy_dns", Time: now})
 	}
 	if err := h.ledger.Refresh(e.domain, e.scope, results, webStatus); err != nil {
 		h.storageError(err)
@@ -685,10 +666,8 @@ func (h *connectionHealth) check(e healthEvent) {
 			}
 		}
 	}
-	h.ledger.mu.Lock()
-	entry, exists := h.ledger.entries[key]
+	entry, exists := h.ledger.Get(e.domain, e.scope)
 	generation := entry.Generation
-	h.ledger.mu.Unlock()
 	h.mu.Lock()
 	h.evidence[key] = healthEvidence{results: results, proposed: proposed, version: s.version, generation: generation, expires: expiry}
 	scopeKey := strings.Join(dnsAddresses(message), ",")
@@ -725,7 +704,7 @@ func (h *connectionHealth) check(e healthEvent) {
 	_, proxy443 := proposed[443]
 	coversWeb := webReachable || proxy80 || proxy443 || (!entry.WebUnreachable && entry.Reason != "web_unreachable")
 	mode, _ := PolicyMode(s.cfg)
-	auto := reason != "" && s.cfg.Policy.RuleVersion == 2 && mode != "custom" && s.cfg.Policy.Smart.AutoEnabled && repeated && h.errorText == "" && h.network != "" && len(proposed) > 0 && coversBusiness && coversWeb
+	auto := reason != "" && mode != "custom" && s.cfg.Policy.Smart.AutoEnabled && repeated && h.errorText == "" && h.network != "" && len(proposed) > 0 && coversBusiness && coversWeb
 	stillApplied := len(h.choices[key]) > 0 && coversBusiness && coversWeb
 	for port, choice := range h.choices[key] {
 		p, valid := proposed[port]
@@ -750,25 +729,26 @@ func (h *connectionHealth) check(e healthEvent) {
 		}
 	}
 }
-func (one *One) HealthData(q HealthQuery) (HealthState, error) {
+func (one *One) HealthData(q connectionhealth.Query) (connectionhealth.State, error) {
 	h := one.health
 	if h == nil {
-		return HealthState{}, errors.New("health unavailable")
+		return connectionhealth.State{}, errors.New("health unavailable")
 	}
 	h.mu.Lock()
 	ledger := h.ledger
 	h.mu.Unlock()
-	entries, total := ledger.Filtered(q.Offset, q.Limit, q.Status, q.Search)
+	state := ledger.Query(q)
+	entries := state.Entries
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for i := range entries {
-		key := healthKey(entries[i].Domain, entries[i].Scope)
+		key := connectionhealth.Key(entries[i].Domain, entries[i].Scope)
 		entries[i].Checking = h.pending[key] || !h.due[key].IsZero() && !time.Now().Before(h.due[key])
 		if entries[i].Status == "adjusted" && len(h.choices[key]) == 0 {
 			entries[i].Checking = true
 		}
 		if evidence, ok := h.evidence[key]; ok {
-			entries[i].Results = append(entries[i].Results, evidence.results...)
+			entries[i] = connectionhealth.WithEvidence(entries[i], evidence.results)
 			entries[i].Suggestions = map[uint16]string{}
 			for port, choice := range evidence.proposed {
 				entries[i].Suggestions[port] = choice.outbound
@@ -783,28 +763,26 @@ func (one *One) HealthData(q HealthQuery) (HealthState, error) {
 				}
 			}
 		}
+		state.Truncated = state.Truncated || entries[i].DroppedResults > 0
 	}
-	state := HealthState{Status: "running", AutoEnabled: one.policy.Load().cfg.Policy.Smart.AutoEnabled, Entries: entries, Total: total, Dropped: h.dropped, Error: h.errorText}
+	state.Status, state.AutoEnabled, state.Entries, state.Dropped, state.Error = "running", one.policy.Load().cfg.Policy.Smart.AutoEnabled, entries, h.dropped, h.errorText
 	if h.ctx == nil {
 		state.Status = "paused"
 	}
 	return state, nil
 }
-func (one *One) HealthAction(a HealthAction) (HealthIncident, error) {
+func (one *One) HealthAction(a connectionhealth.Action) (connectionhealth.Incident, error) {
 	h := one.health
 	if h == nil {
-		return HealthIncident{}, errors.New("health unavailable")
+		return connectionhealth.Incident{}, errors.New("health unavailable")
 	}
 	h.reconcile.Lock()
 	defer h.reconcile.Unlock()
 	h.mu.Lock()
 	ledger := h.ledger
 	h.mu.Unlock()
-	key := healthKey(a.Domain, a.Scope)
-	ledger.mu.Lock()
-	entry, ok := ledger.entries[key]
-	entry = cloneHealthIncident(entry)
-	ledger.mu.Unlock()
+	key := connectionhealth.Key(a.Domain, a.Scope)
+	entry, ok := ledger.Get(a.Domain, a.Scope)
 	if !ok || entry.Generation != a.Generation {
 		return entry, errors.New("health incident changed")
 	}
@@ -823,6 +801,9 @@ func (one *One) HealthAction(a HealthAction) (HealthIncident, error) {
 			delete(h.failures, key)
 			delete(h.failureScopes, key)
 			h.mu.Unlock()
+		}
+		if err == nil {
+			entry, _ = ledger.Get(a.Domain, a.Scope)
 		}
 		return entry, err
 	case "recheck":
@@ -884,7 +865,7 @@ func (h *connectionHealth) selected(domain string, port uint16, s *runtimeSnapsh
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	choices := h.choices[healthKey(domain, "")]
+	choices := h.choices[connectionhealth.Key(domain, "")]
 	choice, ok := choices[port]
 	if !ok || choice.version != s.version || choice.network != h.network || h.network == "" || !time.Now().Before(choice.expires) {
 		return healthChoice{}, false
@@ -897,7 +878,7 @@ func (h *connectionHealth) dnsEvidence(domain string, s *runtimeSnapshot) *dns.M
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, choice := range h.choices[healthKey(domain, "")] {
+	for _, choice := range h.choices[connectionhealth.Key(domain, "")] {
 		if choice.version == s.version && choice.network == h.network && h.network != "" && time.Now().Before(choice.expires) {
 			return choice.message.Copy()
 		}
@@ -930,19 +911,17 @@ func (h *connectionHealth) acceptBusinessSuccess(e healthEvent) {
 		return
 	}
 	decision := s.rule.Decide(e.domain, e.result.Protocol, e.result.Port)
-	if s.cfg.Policy.RuleVersion == 2 {
-		decision, _ = s.rule.layeredMatch("domain", []any{e.domain}, e.result.Protocol, e.result.Port)
+	{
+		decision, _ = s.rule.matchPool("domain", []any{e.domain}, e.result.Protocol, e.result.Port)
 	}
 	if decision.Outbound != e.result.Outbound {
 		return
 	}
-	h.ledger.mu.Lock()
-	entry, exists := h.ledger.entries[healthKey(e.domain, e.scope)]
-	h.ledger.mu.Unlock()
+	entry, exists := h.ledger.Get(e.domain, e.scope)
 	if !exists || (entry.Status != "attention" && entry.Status != "observed") || entry.Reason == "" || e.result.Time.Before(entry.Last) {
 		return
 	}
-	if err := h.ledger.Refresh(e.domain, e.scope, []HealthResult{e.result}, "unknown"); err != nil {
+	if err := h.ledger.Refresh(e.domain, e.scope, []connectionhealth.Result{e.result}, "unknown"); err != nil {
 		h.storageError(err)
 		return
 	}
@@ -955,7 +934,7 @@ func (h *connectionHealth) acceptBusinessSuccess(e healthEvent) {
 func (one *One) observeHealthSuccess(s *runtimeSnapshot, destination M.Socksaddr, outbound string) {
 	if table := one.tableForAddress(destination.Addr); table != nil {
 		if record := table.GetByIP(net.IP(destination.Addr.AsSlice())); record != nil {
-			one.health.offer(healthEvent{domain: record.Hostname, version: s.version, result: HealthResult{Protocol: "tcp", Port: destination.Port, Source: "business", Outbound: outbound, Status: "reachable", Stage: "transfer", Time: time.Now()}})
+			one.health.offer(healthEvent{domain: record.Hostname, version: s.version, result: connectionhealth.Result{Protocol: "tcp", Port: destination.Port, Source: "business", Outbound: outbound, Status: "reachable", Stage: "transfer", Time: time.Now()}})
 		}
 	}
 }
@@ -970,12 +949,12 @@ func (one *One) observeHealthFlow(s *runtimeSnapshot, protocol string, destinati
 			domain = record.Hostname
 		}
 	}
-	one.health.offer(healthEvent{domain: domain, version: s.version, reason: "business_failed", result: HealthResult{Protocol: protocol, Port: destination.Port, Source: "business", Outbound: outbound, Status: "failed", Stage: stage, Time: time.Now()}})
+	one.health.offer(healthEvent{domain: domain, version: s.version, reason: "business_failed", result: connectionhealth.Result{Protocol: protocol, Port: destination.Port, Source: "business", Outbound: outbound, Status: "failed", Stage: stage, Time: time.Now()}})
 }
 
 type healthNativeDNSKey struct{}
 
-func openRuntimeHealthLedger(root string) (*HealthLedger, func(), error) {
+func openRuntimeHealthLedger(root string) (*connectionhealth.Ledger, func(), error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, nil, err
 	}
@@ -1002,7 +981,7 @@ func openRuntimeHealthLedger(root string) (*HealthLedger, func(), error) {
 			return nil, nil, err
 		}
 	}
-	ledger, err := OpenHealthLedger(file)
+	ledger, err := connectionhealth.Open(file)
 	if err != nil {
 		release()
 		return nil, nil, err

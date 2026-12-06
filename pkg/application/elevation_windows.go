@@ -37,7 +37,7 @@ func launchWithConfiguration(ctx context.Context, path string, request elevation
 	if err != nil {
 		return fmt.Errorf("revalidate configuration before UAC: %w", err)
 	}
-	for _, key := range []string{kone.HTTP_PROXY, kone.HTTPS_PROXY, kone.SOCKS_PROXY} {
+	for _, key := range []string{kone.HTTPProxyEnv, kone.HTTPSProxyEnv, kone.SOCKSProxyEnv} {
 		if os.Getenv(key) == "" && os.Getenv(strings.ToUpper(key)) == "" {
 			continue
 		}

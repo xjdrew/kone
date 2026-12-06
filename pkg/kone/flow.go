@@ -2,13 +2,11 @@ package kone
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/netip"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -111,123 +109,6 @@ func (h *flowHandler) destination(ctx context.Context, s *runtimeSnapshot, desti
 		target.release()
 	}
 	return target.address, target.outbound, err
-}
-
-func (h *flowHandler) resolveDestination(ctx context.Context, s *runtimeSnapshot, destination M.Socksaddr, udp bool, observation *ObservedFlow) (flowTarget, error) {
-	if s.rule.layered {
-		return h.resolveLayeredDestination(ctx, s, destination, udp, observation)
-	}
-	target := flowTarget{}
-	destination = destination.Unwrap()
-	if !destination.Addr.Is4() && (!destination.Addr.Is6() || h.one.dnsTable6 == nil) {
-		return target, errors.New("IPv6 interception is not configured")
-	}
-	protocol := "tcp"
-	if udp {
-		protocol = "udp"
-	}
-	ip := net.IP(destination.Addr.AsSlice())
-	target.decision = s.rule.Decide(ip, protocol, destination.Port)
-	host := destination.Addr.String()
-	var record *DomainRecord
-	table := h.one.tableForAddress(destination.Addr)
-	if table.IsLocalIP(ip) {
-		record = table.GetByIP(ip)
-		if record == nil {
-			return target, errors.New("unknown virtual address")
-		}
-		host = record.Hostname
-		target.release = table.Pin(host)
-		if observation != nil {
-			observation.UpdateTarget(host, destination.Addr.String(), net.JoinHostPort(host, strconv.Itoa(int(destination.Port))))
-		}
-		domainDecision := s.rule.DecideDNS(host, nil, protocol, destination.Port)
-		if record.resolved != nil && !record.resolutionFresh(time.Now()) {
-			if s.rule.OutboundType(domainDecision.Outbound) == OutboundReject {
-				record.resolved, record.RealIP = nil, nil
-			} else {
-				if observation != nil {
-					observation.Stage("dns")
-				}
-				kind := uint16(dns.TypeA)
-				if destination.Addr.Is6() {
-					kind = dns.TypeAAAA
-				}
-				message, err := h.one.dns.ResolveTypeContext(ctx, host, kind)
-				if err != nil {
-					return target, err
-				}
-				record.SetRealIP(message)
-				table.SetRealIP(host, message)
-			}
-		}
-		target.decision = s.rule.DecideDNS(host, record.resolved, protocol, destination.Port)
-	}
-	selectOutbound := func(name string) (string, error) {
-		if err := s.outbounds.CheckEnabled(name); err != nil {
-			return name, err
-		}
-		if s.rule.OutboundType(name) == OutboundReject {
-			return name, ErrRejected
-		}
-		if !udp {
-			return name, nil
-		}
-		target, err := s.outbounds.UDPOutbound(name)
-		if err != nil {
-			return name, err
-		}
-		if target != name {
-			slog.Debug("UDP fallback selected", "outbound", name, "udp_outbound", target, "reason", ErrUDPUnsupported.Error(), "version", s.version)
-		}
-		return target, nil
-	}
-	var err error
-	target.outbound, err = selectOutbound(target.decision.Outbound)
-	if observation != nil {
-		observation.Decision(target.decision, target.outbound, "", false)
-	}
-	if err != nil {
-		return target, err
-	}
-	if record != nil && s.rule.OutboundType(target.outbound) == OutboundDirect {
-		if record.RealIP == nil {
-			if observation != nil {
-				observation.Stage("dns")
-			}
-			kind := uint16(dns.TypeA)
-			if destination.Addr.Is6() {
-				kind = dns.TypeAAAA
-			}
-			msg, err := h.one.dns.ResolveTypeContext(ctx, host, kind)
-			if err != nil {
-				return target, err
-			}
-			record.SetRealIP(msg)
-			table.SetRealIP(host, msg)
-			// A fresh resolution can reveal a CNAME/IP rule that was unknown
-			// when the Fake-IP was allocated. Apply the same snapshot again.
-			target.decision = s.rule.DecideDNS(record.Hostname, msg, protocol, destination.Port)
-			target.outbound, err = selectOutbound(target.decision.Outbound)
-			if observation != nil {
-				observation.Decision(target.decision, target.outbound, "", false)
-			}
-			if err != nil {
-				return target, err
-			}
-		}
-		if s.rule.OutboundType(target.outbound) == OutboundDirect {
-			if record.RealIP == nil {
-				return target, errors.New("domain has no address matching the captured IP family")
-			}
-			host = record.RealIP.String()
-		}
-	}
-	target.address = net.JoinHostPort(host, strconv.Itoa(int(destination.Port)))
-	if address, err := netip.ParseAddr(host); err == nil && address.IsValid() {
-		target.realDestination = target.address
-	}
-	return target, nil
 }
 
 func (h *flowHandler) stopping(ctx context.Context) bool {

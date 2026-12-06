@@ -69,8 +69,7 @@ func TestRuntimeLogsExplainStartupCaptureAndPauseWithoutSyntheticRecords(t *test
 	doc := c.Document()
 	config := doc["config"].(map[string]any)
 	config["outbounds"] = []map[string]any{{"name": "unused-proxy", "url": "socks5://owner:must-not-appear@127.0.0.1:1080"}}
-	confirmed := true
-	_, err = c.Save(control.SaveRequest{BaseVersion: c.State().SavedVersion, Config: config, Inbound: doc["inbound"].(control.Inbound), DirectOnlyConfirmed: &confirmed})
+	_, err = c.Save(control.SaveRequest{BaseVersion: c.State().SavedVersion, Config: config, Inbound: doc["inbound"].(control.Inbound)})
 	require.NoError(t, err)
 	for _, action := range []string{"start", "pause"} {
 		var operation control.Operation

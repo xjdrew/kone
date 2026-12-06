@@ -1,29 +1,9 @@
-import { toolTabs } from "./tool-panel";
 // Remove one-use launch credentials before the router, analytics-free UI or any
 // asynchronous request can observe the URL. Never persist a launch token.
 const launch = new URLSearchParams(location.hash.slice(1));
 let token = launch.get("token");
-const legacy: Record<string, string> = {
-  home: "/traffic?view=overview",
-  traffic: "/traffic?view=connections",
-  dns: "/traffic?view=dns",
-  rules: "/policy?view=rules",
-  outbounds: "/outbounds",
-  settings: "/settings?section=capture",
-  diagnostics: "/traffic?view=overview",
-  logs: "/traffic?view=overview",
-  notifications: "/traffic?view=overview",
-  status: "/traffic?view=overview",
-};
-const initial = location.hash.slice(1);
-export const initialTool =
-  initial === "notifications" ? "status" : (toolTabs.find((tab) => tab === initial) ?? null);
-if (token || legacy[initial]) {
-  history.replaceState(
-    null,
-    "",
-    `${location.pathname}${location.search}#${legacy[initial] || "/"}`,
-  );
+if (token) {
+  history.replaceState(null, "", `${location.pathname}${location.search}#/`);
 }
 export function takeLaunchToken() {
   const value = token;

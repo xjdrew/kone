@@ -44,7 +44,7 @@ func privateResolvedCommand(t *testing.T, args ...string) string {
 func privateResolvedFixture(t *testing.T) (string, string) {
 	t.Helper()
 	privateResolvedCommand(t, "status") // Refuse an ordinary privileged test run.
-	if err := kone.CheckSystemDNS(context.Background(), kone.DNSConfig{System: true}); err != nil {
+	if err := kone.CheckSystemDNS(context.Background(), kone.DNSConfig{Mode: "host"}); err != nil {
 		t.Fatalf("private resolver ownership check before any mutation: %v", err)
 	}
 	packet, err := net.ListenPacket("udp4", "192.0.2.53:0")
@@ -76,7 +76,7 @@ func privateResolvedFixture(t *testing.T) (string, string) {
 func TestSystemDNSOwnedLinkGuidanceAndRestore(t *testing.T) {
 	_, before := privateResolvedFixture(t)
 	cfg := systemConfig(t)
-	cfg.DNS.System = true
+	cfg.DNS.Mode = "host"
 	// Read the real original link resolver before changing the OS stub route.
 	cfg.DNS.Servers = nil
 	cfg.Outbounds = []kone.OutboundConfig{{Name: "offline-proxy", URL: "http://127.0.0.1:1"}}
@@ -115,7 +115,7 @@ func TestSystemDNSOwnedLinkGuidanceAndRestore(t *testing.T) {
 func TestSystemDNSOwnedLinkRollsBackLateStartupFailure(t *testing.T) {
 	upstream, before := privateResolvedFixture(t)
 	cfg := systemConfig(t)
-	cfg.DNS.System = true
+	cfg.DNS.Mode = "host"
 	cfg.DNS.Servers = []string{upstream}
 	failure := newFailedDNSAdmissionSockets()
 	one, err := kone.FromConfig(cfg, kone.WithSockets(failure))

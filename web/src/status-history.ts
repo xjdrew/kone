@@ -284,7 +284,6 @@ export function requestActivity(path: string, method: string, body: unknown): Ac
         ? "handled"
         : ({ recheck: "recheck", handled: "handled", pin: "pin" }[String(value.action)] ??
           "health"),
-    "/smart": "smart",
   };
   const lifecycle = route.match(/^\/lifecycle\/(start|pause|preflight|recover)$/)?.[1];
   const action =

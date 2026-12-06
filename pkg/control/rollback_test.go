@@ -70,8 +70,6 @@ func TestManagedLoggingIsConfiguredBeforeCaptureAndUsesSavedSettings(t *testing.
 	r := currentRequest(c)
 	r.Config["general"].(map[string]any)["log-level"] = "debug"
 	r.Inbound.Enabled = true
-	confirmed := true
-	r.DirectOnlyConfirmed = &confirmed
 	_, err := c.Save(r)
 	require.NoError(t, err)
 	require.NoError(t, c.Start(t.Context()))
@@ -92,7 +90,7 @@ func TestCleanupFailureBlocksRestartAndReportsUnrestoredState(t *testing.T) {
 	require.True(t, c.Preflight(context.Background()).Ready)
 	// Simulate the recorded device surviving a failed cleanup. Inspecting this
 	// real interface is read-only; its identity must never authorize deletion.
-	record, err := c.readRecoveryJournal(false)
+	record, err := c.readRecoveryJournal()
 	require.NoError(t, err)
 	devices, err := net.Interfaces()
 	require.NoError(t, err)

@@ -97,20 +97,7 @@ export function PolicyView() {
         </div>
       </header>
       <ErrorNotice error={policy.error} />
-      <div className={styles.layers}>
-        <span>
-          {t(
-            context.document?.config.policy?.["rule-version"] === 2
-              ? "policy.layeredOrder"
-              : "policy.legacyOrder",
-          )}
-        </span>
-        {context.document?.config.policy?.["rule-version"] !== 2 && (
-          <Button tone="quiet" onClick={() => setChangePolicy(true)} disabled={!context.admin}>
-            {t("policy.upgrade")}
-          </Button>
-        )}
-      </div>
+      <div className={styles.layers}>{t("policy.layeredOrder")}</div>
       <details className={styles.protection}>
         <summary>
           {t("policy.protection")}
@@ -274,16 +261,6 @@ function PolicyEditor({
               label={t("policy.convertCustom")}
             />
           )}
-          {(baseDocument?.config.policy?.["rule-version"] !== 2 ||
-            !baseDocument?.config.dns["persistent-fake-ip"]) && (
-            <Field label={t("policy.upgrade")} help={t("policy.upgradeHint")}>
-              <Toggle
-                checked={!!draft.upgrade_rules}
-                onChange={(value) => update("upgrade_rules", value)}
-                label={t("policy.upgradeToggle")}
-              />
-            </Field>
-          )}
           {plan && (
             <div className="subtlePanel">
               <KeyValues
@@ -302,21 +279,6 @@ function PolicyEditor({
                   [t("policy.protection"), plan.protection.length],
                 ]}
               />
-              {draft.upgrade_rules && (
-                <>
-                  <p>{t("policy.upgradePreview")}</p>
-                  <KeyValues
-                    entries={[
-                      [t("policy.crossPoolChanges"), plan.cross_pool_changes?.length ?? 0],
-                      [
-                        t("policy.newPools"),
-                        plan.fake_ip_networks?.filter(Boolean).join(", ") || "—",
-                      ],
-                      [t("policy.retiredPools"), plan.retired_fake_ip_pools?.join(", ") || "—"],
-                    ]}
-                  />
-                </>
-              )}
               {draft.reject_udp && (
                 <p>
                   {t("policy.rejectImpact")}:{" "}
@@ -366,22 +328,16 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
   const [simulate, setSimulate] = useState(false);
   const doc = context.document;
   if (!doc) return <div className="loading">{t("common.loading")}</div>;
-  const layered = doc.config.policy?.["rule-version"] === 2;
   const rulePool = (rule: Rule) => (rule.type.startsWith("DOMAIN") ? "domain" : "ip");
   const rules = doc.config.rules.filter((rule) => rule.type !== "FINAL");
-  const peers = (rule: Rule) =>
-    layered ? rules.filter((item) => rulePool(item) === rulePool(rule)) : rules;
+  const peers = (rule: Rule) => rules.filter((item) => rulePool(item) === rulePool(rule));
   const visible = rules.filter((rule) =>
     `${rule.type} ${rule.pattern} ${rule.outbound}`.toLowerCase().includes(search.toLowerCase()),
   );
-  const orderedIDs = (
-    layered
-      ? [
-          ...visible.filter((r) => rulePool(r) === "domain"),
-          ...visible.filter((r) => rulePool(r) === "ip"),
-        ]
-      : visible
-  ).map((rule) => rule.id);
+  const orderedIDs = [
+    ...visible.filter((r) => rulePool(r) === "domain"),
+    ...visible.filter((r) => rulePool(r) === "ip"),
+  ].map((rule) => rule.id);
   const final = doc.config.rules.find((rule) => rule.type === "FINAL");
   async function save(config: Config) {
     setBusy(true);
@@ -484,17 +440,17 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
               <th>{t("common.actions")}</th>
             </tr>
           </thead>
-          {(layered ? ["domain", "ip"] : ["legacy"]).map((pool) => (
+          {["domain", "ip"].map((pool) => (
             <tbody key={pool}>
-              {layered && (
+              {
                 <tr className={styles.poolTitle}>
                   <th colSpan={8} scope="rowgroup">
                     {t(`policy.pool.${pool}`)} <span>{t(`policy.pool.${pool}Hint`)}</span>
                   </th>
                 </tr>
-              )}
+              }
               {visible
-                .filter((rule) => !layered || rulePool(rule) === pool)
+                .filter((rule) => rulePool(rule) === pool)
                 .map((rule) => (
                   <tr key={rule.id}>
                     <td>

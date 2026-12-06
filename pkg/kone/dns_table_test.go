@@ -11,7 +11,7 @@ import (
 
 func TestDNSRecordSnapshotsAndTTL(t *testing.T) {
 	ip, subnet, _ := net.ParseCIDR("10.192.0.1/24")
-	table := NewDnsTable(ip, subnet)
+	table := NewDNSTable(ip, subnet)
 	table.ttl = 42
 	r := table.Set("example.com", "A")
 	require.Equal(t, uint32(42), r.answer.Hdr.Ttl)
@@ -31,14 +31,14 @@ func TestDNSRecordSnapshotsAndTTL(t *testing.T) {
 
 func TestDNSPoolExhaustionReturnsNil(t *testing.T) {
 	ip, subnet, _ := net.ParseCIDR("10.192.0.1/30")
-	table := NewDnsTable(ip, subnet)
+	table := NewDNSTable(ip, subnet)
 	require.NotNil(t, table.Set("a.example", "A"))
 	require.Nil(t, table.Set("b.example", "A"))
 }
 
 func TestNonProxyExpiryCheckedOnRead(t *testing.T) {
 	ip, subnet, _ := net.ParseCIDR("10.192.0.1/24")
-	table := NewDnsTable(ip, subnet)
+	table := NewDNSTable(ip, subnet)
 	table.SetNonProxyDomain("example.com", 0)
 	require.False(t, table.IsNonProxyDomain("example.com"))
 }

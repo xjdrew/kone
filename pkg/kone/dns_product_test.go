@@ -159,8 +159,7 @@ func TestDNSClientUDPAndTCPShareFakeIPPolicy(t *testing.T) {
 	require.Equal(t, []string{virtual}, events[0].VirtualAddresses)
 	require.Len(t, events[0].Answers, 1)
 	require.Contains(t, events[0].Answers[0], virtual)
-	require.Empty(t, events[0].RealAddresses)
-	require.Empty(t, events[0].Upstream)
+	require.Equal(t, []string{"203.0.113.9"}, events[0].RealAddresses)
 }
 
 func TestDNSExclusiveSuffixRoutesAndPositiveAnswers(t *testing.T) {

@@ -19,7 +19,6 @@ func layeredAnswer(name string, addresses ...string) *dns.Msg {
 }
 func layeredRule(rules []RuleConfig) *Rule {
 	cfg := DefaultConfig()
-	cfg.Policy.RuleVersion = 2
 	cfg.Rule = rules
 	cfg.Outbounds = []OutboundConfig{{Name: "office", URL: "http://127.0.0.1:1"}}
 	rule := NewRule(cfg.Rule, cfg.Outbounds)
@@ -70,13 +69,11 @@ func TestLayeredUnknownFlowConditionsAndScopedFinalRemainExplicit(t *testing.T) 
 	rule := layeredRule([]RuleConfig{{Schema: "DOMAIN", Pattern: "service.example", Outbound: BuiltinReject, ExpiresAt: time.Now().Add(-time.Second).Format(time.RFC3339)}})
 	require.Equal(t, BuiltinDirect, rule.DecideDNS("service.example", layeredAnswer("service.example", "203.0.113.9"), "tcp", 443).Outbound)
 	cfg := DefaultConfig()
-	cfg.Policy.RuleVersion = 2
 	decision, err := ExplainRouting(cfg, "cold.example", "tcp", 443)
 	require.NoError(t, err)
 	require.Equal(t, "dns_required", decision.Evidence)
 	require.Empty(t, decision.EffectiveOutbound)
-	cfg.Policy.RuleVersion = 3
-	require.Error(t, cfg.Validate())
+	require.NoError(t, cfg.Validate())
 }
 func TestLayeredColdDNSAndFlowUseSameAllowedAddress(t *testing.T) {
 	for _, action := range []string{BuiltinDirect, "office"} {
@@ -88,7 +85,6 @@ func TestLayeredColdDNSAndFlowUseSameAllowedAddress(t *testing.T) {
 			})
 			upstream := startDNSListeners(t, handler, handler)
 			cfg := DefaultConfig()
-			cfg.Policy.RuleVersion = 2
 			cfg.DNS.Servers = []string{upstream}
 			cfg.Outbounds = []OutboundConfig{{Name: "office", URL: "http://127.0.0.1:1"}}
 			cfg.Rule = []RuleConfig{{Schema: "IP-CIDR", Pattern: "198.51.100.0/24", Outbound: action}, {Schema: "FINAL", Outbound: "office"}}
@@ -128,7 +124,6 @@ func TestLayeredDirectAfterReloadReturnsCurrentDNSRequestIdentity(t *testing.T) 
 	})
 	upstream := startDNSListeners(t, handler, handler)
 	cfg := DefaultConfig()
-	cfg.Policy.RuleVersion = 2
 	cfg.DNS.Servers = []string{upstream}
 	cfg.Outbounds = []OutboundConfig{{Name: "office", URL: "http://127.0.0.1:1"}}
 	cfg.Rule = []RuleConfig{{Schema: "DOMAIN", Pattern: "cached.example", Outbound: "office"}}
@@ -176,7 +171,6 @@ func TestLayeredDNSFiltersProtectedCandidatesAndPreservesFailureSemantics(t *tes
 	})
 	upstream := startDNSListeners(t, handler, handler)
 	cfg := DefaultConfig()
-	cfg.Policy.RuleVersion = 2
 	cfg.DNS.Servers = []string{upstream}
 	cfg.Core.IPv6Network = "fd7a:204:9::1/112"
 	cfg.Rule = []RuleConfig{{Schema: "DOMAIN", Pattern: "blocked.example", Outbound: BuiltinReject}}
@@ -206,7 +200,7 @@ func TestLayeredDNSFiltersProtectedCandidatesAndPreservesFailureSemantics(t *tes
 		}
 		require.Equal(t, expected, reply.Rcode)
 	}
-	_, err = one.dns.queryLayered(t.Context(), one.policy.Load(), new(dns.Msg).SetQuestion("unrelated.example.", dns.TypeA))
+	_, err = one.dns.query(t.Context(), one.policy.Load(), new(dns.Msg).SetQuestion("unrelated.example.", dns.TypeA))
 	require.ErrorContains(t, err, "evidence")
 	cfg.Core.IPv6Network = ""
 	cfg.Core.Network = "10.203.0.1/29"
@@ -214,22 +208,21 @@ func TestLayeredDNSFiltersProtectedCandidatesAndPreservesFailureSemantics(t *tes
 	small, err := FromConfig(cfg)
 	require.NoError(t, err)
 	defer small.Close()
-	reply, err := small.dns.queryLayered(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion("first.example.", dns.TypeAAAA))
+	reply, err := small.dns.query(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion("first.example.", dns.TypeAAAA))
 	require.NoError(t, err)
 	require.Empty(t, reply.Answer)
-	_, err = small.dns.queryLayered(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion("first.example.", dns.TypeA))
+	_, err = small.dns.query(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion("first.example.", dns.TypeA))
 	require.NoError(t, err)
 	for _, name := range []string{"third.example.", "fourth.example.", "fifth.example."} {
-		_, err = small.dns.queryLayered(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion(name, dns.TypeA))
+		_, err = small.dns.query(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion(name, dns.TypeA))
 		require.NoError(t, err)
 	}
-	_, err = small.dns.queryLayered(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion("second.example.", dns.TypeA))
+	_, err = small.dns.query(t.Context(), small.policy.Load(), new(dns.Msg).SetQuestion("second.example.", dns.TypeA))
 	require.ErrorContains(t, err, "allocated")
 }
 
 func TestLayeredFlowsRetainFailureEvidenceAndExplicitUDPPolicy(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Policy.RuleVersion = 2
 	cfg.Outbounds = []OutboundConfig{{Name: "office", URL: "http://127.0.0.1:1"}}
 	cfg.Rule = []RuleConfig{{Schema: "DOMAIN", Pattern: "blocked.example", Outbound: BuiltinReject}, {Schema: "IP-CIDR", Pattern: "8.8.8.8/32", Outbound: "office"}}
 	one, err := FromConfig(cfg)

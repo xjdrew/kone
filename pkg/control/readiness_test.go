@@ -4,11 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/xjdrew/kone/pkg/kone"
 )
@@ -27,7 +26,6 @@ func TestFreshReadinessOnlyBlocksOnInvalidEnvironment(t *testing.T) {
 	require.False(t, report.Ready)
 	require.Len(t, report.Blockers, 2)
 	require.True(t, report.DirectOnly)
-	require.False(t, report.DirectOnlyConfirmed)
 	for _, issue := range report.Blockers {
 		require.NotEmpty(t, issue.Page)
 		require.NotEmpty(t, issue.Action)
@@ -42,47 +40,23 @@ func TestFreshReadinessOnlyBlocksOnInvalidEnvironment(t *testing.T) {
 	require.NoFileExists(t, c.journalPath())
 }
 
-func TestDirectOnlyStartsWithoutConfirmationAndPreservesLegacyProfiles(t *testing.T) {
+func TestDirectOnlyStartsWithoutConfirmation(t *testing.T) {
 	c := testController(t, Options{})
 	require.Empty(t, c.doc.Config.Outbounds)
 	require.False(t, c.doc.Config.Core.AutoRoute)
 	require.False(t, c.doc.Config.Core.AutoRoute6)
-	require.Equal(t, kone.SupportsSystemDNS(), c.doc.Config.DNS.System)
+	require.Equal(t, kone.SupportsSystemDNS(), c.doc.Config.DNS.SystemEnabled())
 	require.Len(t, c.doc.Config.Rule, 1, "no user rules; only the default direct fallback")
 	rules := kone.NewRule(c.doc.Config.Rule, c.doc.Config.Outbounds)
 	for _, protocol := range []string{"", "tcp", "udp"} {
-		decision := rules.Decide("example.net", protocol, 443)
+		decision := rules.Decide(net.ParseIP("203.0.113.9"), protocol, 443)
 		require.Equal(t, kone.BuiltinDirect, decision.Outbound)
 		require.False(t, decision.CaptureOnly)
 	}
 	require.True(t, c.Readiness(t.Context()).Ready)
 	require.NoError(t, c.Start(t.Context()), "native tray and HTTP both accept default direct routing")
 	require.NoError(t, c.Pause(t.Context()))
-	request := currentRequest(c)
-	yes := true
-	request.DirectOnlyConfirmed = &yes
-	_, err := c.Save(request)
-	require.NoError(t, err)
-	require.True(t, c.Readiness(t.Context()).Ready)
-	require.NoError(t, c.Start(t.Context()))
-	require.NoError(t, c.Pause(t.Context()))
-	saved, err := readDocument(c.settingsPath())
-	require.NoError(t, err)
-	require.True(t, saved.DirectOnlyConfirmed)
 
-	directory := t.TempDir()
-	cfg := kone.DefaultConfig()
-	cfg.Core.Network = "10.206.0.1/24"
-	text, err := toml.Marshal(cfg)
-	require.NoError(t, err)
-	legacy, err := json.Marshal(map[string]any{"version": uint64(9), "toml": string(text), "inbound": Inbound{ID: "tun-main", Name: "Existing gateway", Enabled: true}})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(directory, "settings.json"), legacy, 0600))
-	again := testController(t, Options{Directory: directory})
-	require.True(t, again.doc.DirectOnlyConfirmed)
-	require.Equal(t, "10.206.0.1/24", again.doc.Config.Core.Network)
-	require.Equal(t, "Existing gateway", again.doc.Inbound.Name)
-	require.NoError(t, again.Start(t.Context()))
 }
 
 func TestRunningCaptureRejectsNetworkChangesAndHotApplyCanRetryTheSavedVersion(t *testing.T) {
@@ -147,7 +121,6 @@ func TestProxyToDirectEditAppliesWithoutConfirmation(t *testing.T) {
 	saved, err := c.Save(request)
 	require.NoError(t, err)
 	require.Equal(t, true, saved["applied"])
-	require.False(t, c.doc.DirectOnlyConfirmed)
 	require.NoError(t, c.Apply(t.Context()))
 	require.True(t, c.Readiness(t.Context()).Ready)
 	require.Equal(t, c.State().SavedVersion, c.State().RunningVersion)

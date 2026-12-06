@@ -21,7 +21,7 @@ type ipv6DNSServers struct {
 	udpStarted, tcpStarted atomic.Bool
 }
 
-func (d *Dns) ipv6Servers(cfg DNSConfig) *ipv6DNSServers {
+func (d *DNS) ipv6Servers(cfg DNSConfig) *ipv6DNSServers {
 	if d.one.dnsTable6 == nil {
 		return nil
 	}
@@ -38,7 +38,7 @@ func (d *Dns) ipv6Servers(cfg DNSConfig) *ipv6DNSServers {
 	return &ipv6DNSServers{udp: server("udp6"), tcp: server("tcp6")}
 }
 
-func (d *Dns) openIPv6Listeners(ctx context.Context, sockets Sockets) error {
+func (d *DNS) openIPv6Listeners(ctx context.Context, sockets Sockets) error {
 	if d.ipv6 == nil {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (d *Dns) openIPv6Listeners(ctx context.Context, sockets Sockets) error {
 	return nil
 }
 
-func (d *Dns) startIPv6DNS(ctx context.Context, start func(string, func() error), failures <-chan error) error {
+func (d *DNS) startIPv6DNS(ctx context.Context, start func(string, func() error), failures <-chan error) error {
 	if d.ipv6 == nil {
 		return nil
 	}
@@ -80,7 +80,7 @@ func (d *Dns) startIPv6DNS(ctx context.Context, start func(string, func() error)
 	return nil
 }
 
-func (d *Dns) stopIPv6DNS(ctx context.Context) error {
+func (d *DNS) stopIPv6DNS(ctx context.Context) error {
 	if d.ipv6 == nil {
 		return nil
 	}

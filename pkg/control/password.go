@@ -14,9 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/crypto/argon2"
-
+	"github.com/xjdrew/kone/pkg/internal/atomicfile"
 	"github.com/xjdrew/kone/pkg/locale"
+	"golang.org/x/crypto/argon2"
 )
 
 // The credential version identifies this fixed Argon2id profile. Bump it when
@@ -138,7 +138,7 @@ func (c *Controller) setupPassword(w http.ResponseWriter, r *http.Request, sessi
 		apiError(w, 409, "password_configured", "Management password is already configured")
 		return
 	}
-	err := atomicWrite(filepath.Join(c.directory, "auth.json"), data)
+	err := atomicfile.Write(filepath.Join(c.directory, "auth.json"), data)
 	if err != nil {
 		c.mu.Unlock()
 		apiError(w, 500, "password", "Could not save the management password")
@@ -234,7 +234,7 @@ func (c *Controller) changePassword(w http.ResponseWriter, r *http.Request, sess
 		apiError(w, 409, "password_changed", "Management session or password changed; sign in again")
 		return
 	}
-	if err := atomicWrite(filepath.Join(c.directory, "auth.json"), data); err != nil {
+	if err := atomicfile.Write(filepath.Join(c.directory, "auth.json"), data); err != nil {
 		c.mu.Unlock()
 		apiError(w, 500, "password", "Could not save the management password")
 		return

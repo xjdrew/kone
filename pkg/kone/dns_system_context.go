@@ -157,13 +157,8 @@ func mergeSystemDNSContext(cfg DNSConfig, observed DNSSystemContext, discoveryEr
 			}
 		}
 		if len(realServers) == 0 {
-			if cfg.Mode != "" {
-				cfg.Servers = PublicDNSDefaults()
-				observed.PublicFallback = true
-			} else {
-				observed.RequireManual = true
-				observed.Warnings = append(observed.Warnings, "System DNS capture requires real upstreams; the system stub would recurse")
-			}
+			cfg.Servers = PublicDNSDefaults()
+			observed.PublicFallback = true
 		} else {
 			cfg.Servers = realServers
 		}

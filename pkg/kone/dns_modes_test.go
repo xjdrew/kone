@@ -11,7 +11,6 @@ func TestDNSModesKeepDiscoveryAndHostOwnershipIndependent(t *testing.T) {
 	for _, mode := range []string{"host", "gate"} {
 		cfg := DefaultConfig()
 		cfg.DNS.Mode = mode
-		cfg.DNS.System = mode == "gate" // mode wins over the legacy boolean.
 		cfg.DNS.ListenAddress = "192.0.2.10"
 		require.Equal(t, mode == "host", cfg.DNS.SystemEnabled())
 		require.NoError(t, cfg.Validate())
@@ -45,7 +44,6 @@ func TestGateBindsSelectedLANAddressAndDoesNotGuideSystemDNS(t *testing.T) {
 	for address, network := range map[string]string{"192.0.2.10": "udp4", "2001:db8::10": "udp6"} {
 		cfg := DefaultConfig()
 		cfg.DNS.Mode = "gate"
-		cfg.DNS.System = true
 		cfg.DNS.ListenAddress = address
 		cfg.DNS.Servers = []string{"192.0.2.53"}
 		one, err := FromConfig(cfg)

@@ -71,8 +71,6 @@ func enable(t *testing.T, c *Controller) {
 	t.Helper()
 	r := currentRequest(c)
 	r.Inbound.Enabled = true
-	confirmed := true
-	r.DirectOnlyConfirmed = &confirmed
 	_, err := c.Save(r)
 	require.NoError(t, err)
 }

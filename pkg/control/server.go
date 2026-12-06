@@ -181,7 +181,7 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 			totals := observer.Totals()
 			available := true
 			if source != nil {
-				traffic, _, err := source.TrafficData(kone.TrafficQuery{Limit: 1}, kone.SankeyOptions{Metric: "none"})
+				traffic, err := source.TrafficData(kone.TrafficQuery{Limit: 1})
 				available = err == nil
 				totals = traffic.Totals
 			}
@@ -327,43 +327,13 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 			}
 			return nil, err
 		}))
-	case path == "traffic" && r.Method == http.MethodGet:
-		query := trafficQuery(r)
-		window := time.Second
-		if n, err := strconv.Atoi(r.URL.Query().Get("window")); err == nil && n > 0 && n <= 60 {
-			window = time.Duration(n) * time.Second
-		}
-		metric := r.URL.Query().Get("metric")
-		if metric == "" {
-			metric = "total"
-		}
-		c.mu.Lock()
-		observer := c.observer
-		source := c.dataSource
-		c.mu.Unlock()
-		options := kone.SankeyOptions{Window: window, Metric: metric, Limit: 24}
-		if source != nil {
-			traffic, sankey, err := source.TrafficData(query, options)
-			if err != nil {
-				apiError(w, 503, "data_unavailable", "Capture statistics are unavailable; refresh state or pause capture")
-				return
-			}
-			traffic.Records = jsonArray(traffic.Records)
-			traffic.Outbounds = jsonArray(traffic.Outbounds)
-			sankey.Nodes = jsonArray(sankey.Nodes)
-			sankey.Links = jsonArray(sankey.Links)
-			sankey.Paths = jsonArray(sankey.Paths)
-			writeJSON(w, 200, map[string]any{"traffic": traffic, "sankey": sankey})
-		} else {
-			writeJSON(w, 200, map[string]any{"traffic": observer.Snapshot(query), "sankey": observer.Sankey(query, options)})
-		}
 	case path == "flows" && r.Method == http.MethodGet:
 		c.mu.Lock()
 		observer := c.observer
 		source := c.dataSource
 		c.mu.Unlock()
 		if source != nil {
-			traffic, _, err := source.TrafficData(trafficQuery(r), kone.SankeyOptions{Metric: "none"})
+			traffic, err := source.TrafficData(trafficQuery(r))
 			if err != nil {
 				apiError(w, 503, "data_unavailable", "Capture statistics are unavailable")
 				return
@@ -396,8 +366,6 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		apiError(w, 410, "expired", "This flow detail has expired; it was not replaced with a newer sample")
 	case path == "connection-health" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
 		c.connectionHealthRoute(w, r)
-	case path == "smart" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
-		c.smartRoute(w, r)
 	case path == "dns/status" && r.Method == http.MethodGet:
 		c.mu.Lock()
 		source, frozen := c.dataSource, c.state != "running"
@@ -599,7 +567,7 @@ func trafficQuery(r *http.Request) kone.TrafficQuery {
 	}
 	since, _ := time.Parse(time.RFC3339Nano, q.Get("since"))
 	until, _ := time.Parse(time.RFC3339Nano, q.Get("until"))
-	return kone.TrafficQuery{ProxyOnly: q.Get("proxy_only") == "true", Protocol: q.Get("protocol"), Status: q.Get("status"), Outbound: q.Get("outbound"), RuleID: q.Get("rule_id"), Inbound: q.Get("inbound"), Target: q.Get("target"), Source: q.Get("source"), Cursor: q.Get("cursor"), Anchor: q.Get("anchor"), Since: since, Until: until, Limit: limit, PathIDs: strings.FieldsFunc(q.Get("path_ids"), func(r rune) bool { return r == ',' }), FlowIDs: strings.FieldsFunc(q.Get("flow_ids"), func(r rune) bool { return r == ',' })}
+	return kone.TrafficQuery{ProxyOnly: q.Get("proxy_only") == "true", Protocol: q.Get("protocol"), Status: q.Get("status"), Outbound: q.Get("outbound"), RuleID: q.Get("rule_id"), Inbound: q.Get("inbound"), Target: q.Get("target"), Source: q.Get("source"), Cursor: q.Get("cursor"), Anchor: q.Get("anchor"), Since: since, Until: until, Limit: limit, FlowIDs: strings.FieldsFunc(q.Get("flow_ids"), func(r rune) bool { return r == ',' })}
 }
 
 func (c *Controller) Serve(ctx context.Context, address string, ready func(string)) error {

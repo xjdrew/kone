@@ -117,11 +117,11 @@ func (p *Proxy) dialShadowsocksUDP(ctx context.Context, address string, dial fun
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	method, err := shadowsocksMethod(p.Url)
+	method, err := shadowsocksMethod(p.URL)
 	if err != nil {
 		return nil, err
 	}
-	outer, err := dial(ctx, "udp", p.Url.Host)
+	outer, err := dial(ctx, "udp", p.URL.Host)
 	if err != nil {
 		return nil, err
 	}

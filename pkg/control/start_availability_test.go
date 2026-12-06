@@ -61,7 +61,7 @@ func TestManagementReadsRemainAvailableDuringAndAfterHelperStartupFailure(t *tes
 	require.Contains(t, read("/api/v1/state", 200).Body.String(), `"data_state":"starting"`)
 	read("/api/v1/config", 200)
 	require.Contains(t, read("/api/v1/diagnostics", 200).Body.String(), `"status":"running"`)
-	read("/api/v1/traffic", 503)
+	read("/api/v1/flows", 503)
 	read("/api/v1/dns", 503)
 	// An unavailable data plane must not turn the independent control plane
 	// into an unavailable service or revoke its owner's session.
@@ -74,6 +74,6 @@ func TestManagementReadsRemainAvailableDuringAndAfterHelperStartupFailure(t *tes
 	require.Contains(t, read("/api/v1/state", 200).Body.String(), `"data_state":"paused"`)
 	read("/api/v1/config", 200)
 	require.Contains(t, read("/api/v1/diagnostics", 200).Body.String(), "injected helper handshake failure")
-	read("/api/v1/traffic", 503)
+	read("/api/v1/flows", 503)
 	read("/api/v1/dns", 503)
 }

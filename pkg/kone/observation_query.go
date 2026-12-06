@@ -76,18 +76,7 @@ func matchesTraffic(record *FlowRecord, query TrafficQuery) bool {
 	if !query.Since.IsZero() && record.EndedAt != nil && record.EndedAt.Before(query.Since) {
 		return false
 	}
-	if len(query.PathIDs) > 0 {
-		found := false
-		for _, id := range query.PathIDs {
-			if record.pathID == id {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
+
 	return true
 }
 
@@ -216,7 +205,7 @@ func (o *TrafficObserver) emptySnapshot(now time.Time, anchor string) TrafficSna
 	if o.otherOutbound != nil {
 		outbounds = append(outbounds, *o.otherOutbound)
 	}
-	return TrafficSnapshot{Frozen: !o.frozenAt.IsZero(), SessionID: o.session, StartedAt: o.started, Timestamp: now, Scope: TrafficScope, Totals: o.totalsLocked(now), Outbounds: outbounds, ProxyActive: o.proxyActive, Records: []FlowRecord{}, Anchor: anchor, Capacity: o.capacity, RetentionSeconds: int64(o.retention / time.Second), DroppedDetails: o.dropped, Recording: o.recording, Truncated: o.dropped > 0 || !o.recording || o.paths["other"] != nil}
+	return TrafficSnapshot{Frozen: !o.frozenAt.IsZero(), SessionID: o.session, StartedAt: o.started, Timestamp: now, Scope: TrafficScope, Totals: o.totalsLocked(now), Outbounds: outbounds, ProxyActive: o.proxyActive, Records: []FlowRecord{}, Anchor: anchor, Capacity: o.capacity, RetentionSeconds: int64(o.retention / time.Second), DroppedDetails: o.dropped, Recording: o.recording, Truncated: o.dropped > 0 || !o.recording}
 }
 
 func (o *TrafficObserver) Get(id string) (FlowRecord, bool) {
@@ -230,31 +219,16 @@ func (o *TrafficObserver) Get(id string) (FlowRecord, bool) {
 	return cloneFlowRecord(*record), true
 }
 
-func (o *TrafficObserver) WindowDurations() []time.Duration {
-	return []time.Duration{time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second}
-}
-
-func (o *TrafficObserver) windowCounts(since, until time.Time) pathCounts {
-	var result pathCounts
+func (o *TrafficObserver) windowCounts(since, until time.Time) payloadCounts {
+	var result payloadCounts
 	for _, bucket := range o.buckets {
 		if bucket.second < since.Unix() || bucket.second >= until.Unix() {
 			continue
 		}
 		addCounter(&result.Upload, bucket.counts.Upload)
 		addCounter(&result.Download, bucket.counts.Download)
-		addCounter(&result.Connections, bucket.counts.Connections)
-		addCounter(&result.Failures, bucket.counts.Failures)
 	}
 	return result
-}
-
-func sortPaths(paths []SankeyPath) {
-	sort.Slice(paths, func(i, j int) bool {
-		if paths[i].Value != paths[j].Value {
-			return paths[i].Value > paths[j].Value
-		}
-		return paths[i].ID < paths[j].ID
-	})
 }
 
 // FilterTrafficArchive applies record filters and cursor pagination to retained

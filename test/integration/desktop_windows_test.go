@@ -30,8 +30,7 @@ func TestDesktopUnresponsiveAuthorizationKeepsManagementAvailable(t *testing.T) 
 	document := c.Document()
 	inbound := document["inbound"].(control.Inbound)
 	inbound.Enabled = true
-	directConfirmed := true
-	_, err = c.Save(control.SaveRequest{BaseVersion: c.State().SavedVersion, Config: document["config"].(map[string]any), Inbound: inbound, DirectOnlyConfirmed: &directConfirmed})
+	_, err = c.Save(control.SaveRequest{BaseVersion: c.State().SavedVersion, Config: document["config"].(map[string]any), Inbound: inbound})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

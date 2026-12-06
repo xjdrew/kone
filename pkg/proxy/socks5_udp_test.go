@@ -160,10 +160,10 @@ func startUDPSOCKS(t *testing.T, options udpSOCKSOptions) *udpSOCKSFixture {
 
 func (f *udpSOCKSFixture) proxy(t *testing.T, auth bool) *Proxy {
 	t.Helper()
-	p, err := FromUrl("socks5://" + f.listener.Addr().String())
+	p, err := FromURL("socks5://" + f.listener.Addr().String())
 	require.NoError(t, err)
 	if auth {
-		p.Url.User = url.UserPassword("alice", "secret")
+		p.URL.User = url.UserPassword("alice", "secret")
 	}
 	return p
 }
@@ -318,7 +318,7 @@ func TestSOCKSAddressBoundaries(t *testing.T) {
 	require.Error(t, err)
 	_, err = readSOCKSAddress(strings.NewReader("\x00"), 3)
 	require.Error(t, err)
-	p, _ := FromUrl("http://127.0.0.1:8080")
+	p, _ := FromURL("http://127.0.0.1:8080")
 	require.False(t, p.SupportsUDP())
 	_, err = p.DialUDPContext(context.Background(), "192.0.2.1:53")
 	require.Error(t, err)

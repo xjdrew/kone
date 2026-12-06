@@ -96,7 +96,7 @@ func TestDiagnosticOptionsAndCancellationCrossHelperIPCWithoutStoppingCapture(t 
 			case <-time.After(time.Second):
 				t.Fatal("helper UDP probe ignored cancellation")
 			}
-			traffic, _, err := remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{})
+			traffic, err := remote.TrafficData(kone.TrafficQuery{})
 			require.NoError(t, err)
 			require.Equal(t, uint64(1), traffic.Totals.Active)
 			require.NoError(t, remote.Close())

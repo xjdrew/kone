@@ -3,13 +3,14 @@ package kone
 import (
 	"context"
 	"errors"
-	"github.com/miekg/dns"
 	"net"
 	"slices"
 	"time"
+
+	"github.com/miekg/dns"
 )
 
-func (d *Dns) queryLayered(ctx context.Context, s *runtimeSnapshot, request *dns.Msg) (*dns.Msg, error) {
+func (d *DNS) query(ctx context.Context, s *runtimeSnapshot, request *dns.Msg) (*dns.Msg, error) {
 	domain := normalizeDomain(request.Question[0].Name)
 	table := d.one.dnsTable
 	if request.Question[0].Qtype == dns.TypeAAAA {
@@ -38,6 +39,9 @@ func (d *Dns) queryLayered(ctx context.Context, s *runtimeSnapshot, request *dns
 		}
 		if message.Rcode != dns.RcodeSuccess || len(message.Answer) == 0 {
 			return message, nil
+		}
+		if table != nil {
+			table.SetRealIP(domain, message)
 		}
 		decision = s.rule.DecideDNS(domain, message, "", 0)
 	}

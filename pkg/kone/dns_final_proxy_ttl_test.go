@@ -104,7 +104,7 @@ func TestFinalProxyRefreshesExpiredAddressAndCNAMEDecisions(t *testing.T) {
 								require.ErrorIs(t, err, ErrRejected)
 							} else {
 								require.NoError(t, err)
-								require.Equal(t, "rotating.example:443", current.address)
+								require.Equal(t, net.JoinHostPort(newIP, "443"), current.address)
 							}
 							require.Equal(t, nextPolicy, current.outbound)
 						}

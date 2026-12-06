@@ -23,12 +23,12 @@ func RulePool(schema string) string {
 	}
 }
 
-func (rule *Rule) layeredEntry(entry decisionRule, values []any, protocol string, port uint16) (RoutingDecision, bool) {
+func (rule *Rule) matchEntry(entry decisionRule, values []any, protocol string, port uint16) (RoutingDecision, bool) {
 	now := time.Now()
 	if rule.now != nil {
 		now = rule.now()
 	}
-	if !entry.expires.IsZero() && !now.Before(entry.expires) {
+	if entry.config.ExpiresAt != "" && !now.Before(entry.expires) {
 		return RoutingDecision{}, false
 	}
 	if !slices.ContainsFunc(values, entry.pattern.Match) {
@@ -53,10 +53,10 @@ func (rule *Rule) layeredEntry(entry decisionRule, values []any, protocol string
 	return decision, true
 }
 
-func (rule *Rule) layeredMatch(pool string, values []any, protocol string, port uint16) (RoutingDecision, bool) {
+func (rule *Rule) matchPool(pool string, values []any, protocol string, port uint16) (RoutingDecision, bool) {
 	for _, entry := range rule.decisions {
 		if RulePool(entry.config.Schema) == pool {
-			if result, ok := rule.layeredEntry(entry, values, protocol, port); ok {
+			if result, ok := rule.matchEntry(entry, values, protocol, port); ok {
 				return result, true
 			}
 		}
@@ -64,7 +64,7 @@ func (rule *Rule) layeredMatch(pool string, values []any, protocol string, port 
 	return RoutingDecision{}, false
 }
 
-func layeredProtection(protocol string, port uint16) RoutingDecision {
+func protectedDecision(protocol string, port uint16) RoutingDecision {
 	return RoutingDecision{Pool: "system", Evidence: "complete", DecisionSource: "system", RuleID: "protected:local", RuleType: "PROTECTED", RuleName: "Local host protection", RuleSource: "protected", Outbound: BuiltinDirect, Protocol: protocol, Port: port, Protected: true, Reason: "local_host"}
 }
 
@@ -153,14 +153,14 @@ func (rule *Rule) decideLayered(val any, msg *dns.Msg, protocol string, port uin
 		}
 	}()
 	if domain != "" && (rule.directDomains[domain] || protocol == "" && rule.endpointDNS[domain]) {
-		decision = layeredProtection(protocol, port)
+		decision = protectedDecision(protocol, port)
 		decision.RuleID, decision.Reason = "protected:endpoint", "proxy endpoint bypass"
 		return decision
 	}
 	var original RoutingDecision
 	var matched bool
 	if domain != "" {
-		original, matched = rule.layeredMatch("domain", []any{domain}, protocol, port)
+		original, matched = rule.matchPool("domain", []any{domain}, protocol, port)
 		if msg == nil && matched && (original.CaptureOnly || rule.OutboundType(original.Outbound) == OutboundReject) {
 			return original
 		}
@@ -177,7 +177,7 @@ func (rule *Rule) decideLayered(val any, msg *dns.Msg, protocol string, port uin
 			for i, name := range aliases {
 				values[i] = name
 			}
-			original, matched = rule.layeredMatch("domain", values, protocol, port)
+			original, matched = rule.matchPool("domain", values, protocol, port)
 		}
 	}
 	// Protection is per actual candidate, before any business pool. A protected
@@ -196,7 +196,7 @@ func (rule *Rule) decideLayered(val any, msg *dns.Msg, protocol string, port uin
 		}
 	}
 	if len(protected) > 0 {
-		decision = layeredProtection(protocol, port)
+		decision = protectedDecision(protocol, port)
 		decision.Candidates = protected
 		return decision
 	}
@@ -214,7 +214,7 @@ func (rule *Rule) decideLayered(val any, msg *dns.Msg, protocol string, port uin
 		if RulePool(entry.config.Schema) != "ip" {
 			continue
 		}
-		if candidate, ok := rule.layeredEntry(entry, values, protocol, port); ok {
+		if candidate, ok := rule.matchEntry(entry, values, protocol, port); ok {
 			for i, value := range values {
 				if entry.pattern.Match(value) {
 					candidate.Candidates = append(candidate.Candidates, addresses[i].String())
@@ -223,7 +223,7 @@ func (rule *Rule) decideLayered(val any, msg *dns.Msg, protocol string, port uin
 			return candidate
 		}
 	}
-	decision, matched = rule.layeredMatch("final", []any{domain}, protocol, port)
+	decision, matched = rule.matchPool("final", []any{domain}, protocol, port)
 	if !matched {
 		decision = RoutingDecision{Pool: "final", Evidence: "complete", DecisionSource: "base-final", RuleID: "builtin:default", RuleType: "FINAL", RuleSource: "builtin", RuleName: "Default direct", Outbound: BuiltinDirect, Protocol: protocol, Port: port, Reason: "no rule matched"}
 	}

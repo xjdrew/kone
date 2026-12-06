@@ -75,7 +75,7 @@ func TestDomainRuleDNSPreventsIPv6BypassOverUDPAndTCP(t *testing.T) {
 		t.Run(map[bool]string{false: "IPv4-only", true: "IPv6-enabled"}[ipv6], func(t *testing.T) {
 			cfg := kone.DefaultConfig()
 			cfg.DNS.Servers = []string{upstream["udp"]}
-			cfg.DNS.System = false
+			cfg.DNS.Mode = ""
 			cfg.Outbounds = []kone.OutboundConfig{{Name: "broken", URL: "http://127.0.0.1:1"}}
 			cfg.Rule = []kone.RuleConfig{
 				{Schema: "DOMAIN", Pattern: "captured.example", Outbound: "broken"},
@@ -89,7 +89,7 @@ func TestDomainRuleDNSPreventsIPv6BypassOverUDPAndTCP(t *testing.T) {
 			engine, err := kone.FromConfig(cfg)
 			require.NoError(t, err)
 			defer engine.Close()
-			resolver, err := kone.NewDns(engine, cfg.DNS)
+			resolver, err := kone.NewDNS(engine, cfg.DNS)
 			require.NoError(t, err)
 			listeners := domainRuleDNSListeners(t, resolver)
 			for _, transport := range []string{"udp", "tcp"} {
@@ -182,58 +182,25 @@ func TestSavedDomainRuleDefaultsAndSimulationIdentifyFinalOverHTTP(t *testing.T)
 	call("POST", "auth/password", map[string]any{"password": "domain-rules-owner", "confirm_password": "domain-rules-owner"})
 	doc := call("GET", "config", nil)
 	config := doc["config"].(map[string]any)
-	// Import a legacy profile explicitly; new management profiles use v2 and
-	// persistent ownership by default. Legacy simulation keeps its old order.
-	config["policy"] = map[string]any{"mode": "custom", "rule-version": 1}
+	config["policy"] = map[string]any{"mode": "custom"}
 	config["dns"].(map[string]any)["persistent-fake-ip"] = false
 	config["outbounds"] = []map[string]any{{"name": "office", "url": "http://127.0.0.1:8080"}}
 	config["rules"] = []map[string]any{{"id": "explicit-final", "type": "FINAL", "outbound": "reject"}}
 	doc = call("PUT", "config", map[string]any{"base_version": doc["version"], "config": config, "inbound": doc["inbound"]})
-	added := call("POST", "rules/exact", map[string]any{"base_version": doc["version"], "target": "example.com", "outbound": "office"})
+	call("POST", "rules/exact", map[string]any{"base_version": doc["version"], "target": "example.com", "outbound": "office"})
 	doc = call("GET", "config", nil)
 	rules := doc["config"].(map[string]any)["rules"].([]any)
 	require.Empty(t, rules[0].(map[string]any)["protocol"])
 	require.Empty(t, rules[0].(map[string]any)["ports"])
-	for _, protocol := range []string{"tcp", "udp"} {
-		for _, port := range []uint16{53, 80, 443} {
-			matched := call("POST", "rules/simulate", map[string]any{"target": "example.com", "protocol": protocol, "port": port})
-			require.Equal(t, added["rule_id"], matched["rule_id"])
-			require.Equal(t, "DOMAIN", matched["rule_type"])
-			require.Equal(t, float64(1), matched["rule_order"])
-			require.Equal(t, "office", matched["outbound"])
-		}
-	}
-	fallback := call("POST", "rules/simulate", map[string]any{"target": "unmatched.example", "protocol": "tcp", "port": 443})
-	require.Equal(t, "explicit-final", fallback["rule_id"])
-	require.Equal(t, "FINAL", fallback["rule_type"])
-	require.Equal(t, "FINAL", fallback["rule_name"])
-	require.Equal(t, float64(2), fallback["rule_order"])
 	protected := call("POST", "rules/simulate", map[string]any{"target": "127.0.0.1", "protocol": "tcp", "port": 443})
 	require.Equal(t, "PROTECTED", protected["rule_type"])
 	require.Equal(t, true, protected["protected"])
 	config = doc["config"].(map[string]any)
 	config["rules"] = rules[:1]
 	call("PUT", "config", map[string]any{"base_version": doc["version"], "config": config, "inbound": doc["inbound"]})
-	fallback = call("POST", "rules/simulate", map[string]any{"target": "unmatched.example", "protocol": "tcp", "port": 443})
-	require.Equal(t, "builtin:default", fallback["rule_id"])
-	require.Equal(t, "FINAL", fallback["rule_type"])
-	require.Equal(t, "Default direct", fallback["rule_name"])
-	require.Equal(t, float64(0), fallback["rule_order"])
 	doc = call("GET", "config", nil)
 	config = doc["config"].(map[string]any)
-	config["rules"] = append(config["rules"].([]any), map[string]any{"id": "legacy-final", "type": "FINAL", "protocol": "udp", "ports": []int{53}, "outbound": "reject"})
-	call("PUT", "config", map[string]any{"base_version": doc["version"], "config": config, "inbound": doc["inbound"]})
-	fallback = call("POST", "rules/simulate", map[string]any{"target": "unmatched.example", "protocol": "udp", "port": 53})
-	require.Equal(t, "legacy-final", fallback["rule_id"])
-	require.Equal(t, "FINAL", fallback["rule_type"])
-	require.Equal(t, "reject", fallback["outbound"])
-	fallback = call("POST", "rules/simulate", map[string]any{"target": "unmatched.example", "protocol": "tcp", "port": 443})
-	require.Equal(t, "builtin:default", fallback["rule_id"], "imported conditional FINAL keeps its old scope")
-	// The same rules in v2 require real DNS evidence before target protection
-	// can finish. Simulation must report pending rather than invent a FINAL.
-	doc = call("GET", "config", nil)
-	config = doc["config"].(map[string]any)
-	config["policy"].(map[string]any)["rule-version"] = 2
+	config["rules"] = append(config["rules"].([]any), map[string]any{"id": "conditional-final", "type": "FINAL", "protocol": "udp", "ports": []int{53}, "outbound": "reject"})
 	call("PUT", "config", map[string]any{"base_version": doc["version"], "config": config, "inbound": doc["inbound"]})
 	for _, target := range []string{"example.com", "unmatched.example"} {
 		pending := call("POST", "rules/simulate", map[string]any{"target": target, "protocol": "tcp", "port": 443})
@@ -241,8 +208,8 @@ func TestSavedDomainRuleDefaultsAndSimulationIdentifyFinalOverHTTP(t *testing.T)
 		require.Equal(t, true, pending["capture_only"])
 		require.Empty(t, pending["effective_outbound"])
 	}
-	fallback = call("POST", "rules/simulate", map[string]any{"target": "203.0.113.9", "protocol": "udp", "port": 53})
-	require.Equal(t, "legacy-final", fallback["rule_id"])
+	fallback := call("POST", "rules/simulate", map[string]any{"target": "203.0.113.9", "protocol": "udp", "port": 53})
+	require.Equal(t, "conditional-final", fallback["rule_id"])
 	require.Equal(t, "reject", fallback["outbound"])
 	fallback = call("POST", "rules/simulate", map[string]any{"target": "203.0.113.9", "protocol": "tcp", "port": 443})
 	require.Equal(t, "builtin:default", fallback["rule_id"])

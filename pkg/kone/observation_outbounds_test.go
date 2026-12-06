@@ -10,7 +10,7 @@ import (
 
 func TestOutboundPayloadSurvivesEvictionClearAndPause(t *testing.T) {
 	now := time.Unix(1000, 0)
-	observer := NewTrafficObserver(ObservationOptions{Capacity: 1, PathCapacity: 1, Retention: time.Minute, Now: func() time.Time { return now }})
+	observer := NewTrafficObserver(ObservationOptions{Capacity: 1, Retention: time.Minute, Now: func() time.Time { return now }})
 	proxy := observer.Begin(FlowRecord{Target: "private.example:443"})
 	proxy.Decision(RoutingDecision{Outbound: "office"}, "office", "", true)
 	proxy.AddUpload(10, 0)
@@ -81,9 +81,7 @@ func TestOutboundCountersRemainBoundedWithoutRecording(t *testing.T) {
 	direct.Decision(RoutingDecision{Outbound: BuiltinDirect}, BuiltinDirect, "", true)
 	direct.AddDownload(7, 0)
 	direct.Finish(nil, false)
-	value, graph := observer.Data(TrafficQuery{}, SankeyOptions{Metric: "none"})
-	require.Empty(t, graph.Paths)
-	require.Empty(t, graph.Nodes)
+	value := observer.Snapshot(TrafficQuery{})
 	require.Empty(t, value.Records)
 	require.LessOrEqual(t, len(value.Outbounds), maxTrafficOutbounds+2)
 	require.Equal(t, OutboundTraffic{Name: BuiltinDirect, Download: 7}, value.Outbounds[0])

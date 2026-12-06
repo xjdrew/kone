@@ -51,7 +51,7 @@ func TestHTTPHandshakeFailuresCloseTransport(t *testing.T) {
 			if stage == "proxy rejection" {
 				response = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
 			}
-			p, err := FromUrl("http://127.0.0.1:8080")
+			p, err := FromURL("http://127.0.0.1:8080")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +91,7 @@ func TestCancelPendingProxyHandshake(t *testing.T) {
 					accepted <- conn
 				}
 			}()
-			p, err := FromUrl(scheme + "://" + ln.Addr().String())
+			p, err := FromURL(scheme + "://" + ln.Addr().String())
 			if err != nil {
 				t.Fatal(err)
 			}

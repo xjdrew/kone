@@ -22,6 +22,7 @@ url='socks5://127.0.0.1:1080'
 type='FINAL'
 outbound='A'
 `)
+	cfg.DNS.Servers = []string{testDNSUpstream(t)}
 	one, err := FromConfig(cfg)
 	require.NoError(t, err)
 	return one
@@ -33,13 +34,14 @@ func TestReloadPreservesProxyBypass(t *testing.T) {
 	require.NoError(t, one.Reload(one.Snapshot().Config))
 	require.Equal(t, BuiltinDirect, one.policy.Load().rule.Proxy("PROXY.EXAMPLE.COM."))
 	require.Equal(t, BuiltinDirect, one.policy.Load().rule.Proxy("127.0.0.1"))
-	require.Equal(t, "A", one.policy.Load().rule.Proxy("other.example.com"))
+	require.Equal(t, "A", one.policy.Load().rule.ProxyDNS("other.example.com", layeredAnswer("other.example.com", "203.0.113.9")))
 }
 
 func TestReloadUpdatesCachedPolicyAndPreservesAddress(t *testing.T) {
 	cleanProxyEnv(t)
 	one := testEngine(t)
 	record := one.dnsTable.Set("example.com", "A")
+	one.dnsTable.SetRealIP("example.com", layeredAnswer("example.com", "203.0.113.9"))
 	one.dnsTable.SetNonProxyDomain("direct.example", 600)
 	cfg := one.Snapshot().Config
 	cfg.Rule[0].Outbound = "B"
@@ -51,13 +53,14 @@ func TestReloadUpdatesCachedPolicyAndPreservesAddress(t *testing.T) {
 	require.False(t, one.dnsTable.IsNonProxyDomain("direct.example"))
 	// Caller mutations do not alter the active snapshot.
 	cfg.Rule[0].Outbound = "reject"
-	require.Equal(t, "B", one.policy.Load().rule.Proxy("example.com"))
+	require.Equal(t, "B", one.policy.Load().rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9")))
 }
 
 func TestReloadFailureLeavesPolicyIntact(t *testing.T) {
 	cleanProxyEnv(t)
 	one := testEngine(t)
 	one.dnsTable.Set("example.com", "A")
+	one.dnsTable.SetRealIP("example.com", layeredAnswer("example.com", "203.0.113.9"))
 	cases := []struct {
 		name   string
 		change func(*KoneConfig)
@@ -71,7 +74,7 @@ func TestReloadFailureLeavesPolicyIntact(t *testing.T) {
 			cfg := one.Snapshot().Config
 			tc.change(cfg)
 			require.Error(t, one.Reload(cfg))
-			require.Equal(t, "A", one.policy.Load().rule.Proxy("example.com"))
+			require.Equal(t, "A", one.policy.Load().rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9")))
 			require.Equal(t, "A", policyFor(one, "example.com"))
 		})
 	}

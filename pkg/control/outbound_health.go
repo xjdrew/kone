@@ -218,7 +218,7 @@ func prepareOutboundTest(request OutboundTestRequest, current Document) (Documen
 		}
 		action.OriginalName = old.Name
 	}
-	next, err := prepareDocument(SaveRequest{BaseVersion: current.Version, Config: configuration, Inbound: current.Inbound, DirectOnlyConfirmed: &current.DirectOnlyConfirmed, CredentialActions: map[string]CredentialAction{draft.Name: action}}, current)
+	next, err := prepareDocument(SaveRequest{BaseVersion: current.Version, Config: configuration, Inbound: current.Inbound, CredentialActions: map[string]CredentialAction{draft.Name: action}}, current)
 	if err != nil {
 		return Document{}, kone.OutboundConfig{}, err
 	}
@@ -393,7 +393,7 @@ func (c *Controller) testOutbound(request OutboundTestRequest, key string, autom
 					if probeErr == nil {
 						probeCfg.DNS.Servers = dns.Servers
 						probeCfg.DNS.Rules = dns.Rules
-						probeCfg.DNS.System = false
+						probeCfg.DNS.Mode = ""
 						probeCfg.DNS.SystemContext.UseTCP = dns.UpstreamTCP
 					}
 				}

@@ -39,8 +39,7 @@ func getDialerByURL(u *url.URL, forward Dialer) (Dialer, error) {
 }
 
 type Proxy struct {
-	Url    *url.URL
-	dialer Dialer
+	URL *url.URL
 }
 
 func (p *Proxy) Dial(network, addr string) (net.Conn, error) {
@@ -74,7 +73,7 @@ func (p *Proxy) DialContext(ctx context.Context, network, addr string) (net.Conn
 // dialer without changing global dialers or the proxy protocol handshake.
 func (p *Proxy) DialContextVia(ctx context.Context, network, addr string, dial func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
 	forward := &cancelForward{ctx: ctx, dial: dial}
-	dialer, err := getDialerByURL(p.Url, forward)
+	dialer, err := getDialerByURL(p.URL, forward)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +94,7 @@ func (p *Proxy) DialContextVia(ctx context.Context, network, addr string, dial f
 	return conn, atStage(StageHandshake, err)
 }
 
-func FromUrl(rawurl string) (*Proxy, error) {
+func FromURL(rawurl string) (*Proxy, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, errors.New("proxy: invalid URL")
@@ -119,14 +118,13 @@ func FromUrl(rawurl string) (*Proxy, error) {
 		return nil, errors.New("proxy: port must be between 1 and 65535")
 	}
 
-	dailer, err := getDialerByURL(u, Direct)
+	_, err = getDialerByURL(u, Direct)
 	if err != nil {
 		return nil, err
 	}
 
 	proxy := &Proxy{
-		Url:    u,
-		dialer: dailer,
+		URL: u,
 	}
 
 	return proxy, nil

@@ -198,7 +198,7 @@ func TestShadowsocksAEAD2017Interop(t *testing.T) {
 		for _, network := range []string{"tcp", "udp"} {
 			t.Run(method+"/"+network, func(t *testing.T) {
 				server, received := ssInteropPeer(t, method, network, false)
-				p, err := proxy.FromUrl("ss://" + url.UserPassword(method, "interop-password").String() + "@" + server)
+				p, err := proxy.FromURL("ss://" + url.UserPassword(method, "interop-password").String() + "@" + server)
 				require.NoError(t, err)
 				var calls []string
 				dial := func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -237,7 +237,7 @@ func TestShadowsocksAEAD2017Interop(t *testing.T) {
 
 func TestShadowsocksUDPTamperingFailsAuthentication(t *testing.T) {
 	server, _ := ssInteropPeer(t, "aes-128-gcm", "udp", true)
-	p, err := proxy.FromUrl("ss://aes-128-gcm:interop-password@" + server)
+	p, err := proxy.FromURL("ss://aes-128-gcm:interop-password@" + server)
 	require.NoError(t, err)
 	conn, err := p.DialUDPContext(context.Background(), "remote.invalid:443")
 	require.NoError(t, err)

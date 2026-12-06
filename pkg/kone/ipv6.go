@@ -25,14 +25,14 @@ func (one *One) initIPv6(cfg CoreConfig) {
 		return
 	}
 	ip, subnet, _ := net.ParseCIDR(cfg.IPv6Network)
-	one.dnsTable6 = NewDnsTable(ip, subnet)
+	one.dnsTable6 = NewDNSTable(ip, subnet)
 	one.dnsTable6.ipPool.reserve(netip.MustParseAddr(ip.String()).Next())
 	if snapshot := one.policy.Load(); snapshot != nil {
 		one.dnsTable6.ttl = uint32(snapshot.cfg.DNS.TTL)
 	}
 }
 
-func (one *One) tableForAddress(address netip.Addr) *DnsTable {
+func (one *One) tableForAddress(address netip.Addr) *DNSTable {
 	if address.Is6() && !address.Is4In6() {
 		return one.dnsTable6
 	}

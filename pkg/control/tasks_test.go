@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/xjdrew/kone/pkg/internal/atomicfile"
 	"github.com/xjdrew/kone/pkg/kone"
 )
 
@@ -157,7 +158,7 @@ func TestStoreStrictSchemaAtomicWritesAndCredentialActions(t *testing.T) {
 	require.Error(t, err)
 	_, err = decodeManaged(map[string]any{"bad": make(chan int)})
 	require.Error(t, err)
-	require.Error(t, atomicWrite(filepath.Join(path, "child"), nil))
+	require.Error(t, atomicfile.Write(filepath.Join(path, "child"), nil))
 	c := testController(t, Options{})
 	r := currentRequest(c)
 	r.Inbound.ID = "different"
@@ -201,6 +202,5 @@ func TestImportExportRoundTripAndSafeDefaults(t *testing.T) {
 	require.Equal(t, 200, request(t, c, token, "POST", "/api/v1/config/defaults", map[string]any{"base_version": c.doc.Version}).Code)
 	require.Empty(t, c.doc.Config.Outbounds)
 	require.True(t, c.doc.Inbound.Enabled)
-	require.False(t, c.doc.DirectOnlyConfirmed)
 	require.Equal(t, "paused", c.State().State)
 }

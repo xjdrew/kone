@@ -29,7 +29,7 @@ type helperProbeProgress struct {
 	disabled bool
 }
 
-// One pending call per bounded diagnostic is enough. A slow/older callback
+// One pending call per bounded diagnostic is enough. A slow callback
 // receiver may lose intermediate progress, but cannot stall the actual probe,
 // multiply goroutines, close the events channel or interrupt business capture.
 func (progress *helperProbeProgress) publish(ctx context.Context, result kone.DiagnosticResult) {
