@@ -10,8 +10,7 @@ runs:
     - uses: actions/setup-go@v7.0.0
       id: go
       with:
-        # CI uses a patched SDK independently of the local go.mod minimum.
-        go-version: '1.27.4'
+        go-version-file: go.mod
         cache: false
     - name: Locate Go caches
       id: paths

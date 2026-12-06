@@ -1,4 +1,5 @@
-FROM golang:1.27.4-bookworm AS builder
+ARG KONE_GO_VERSION=1.27.4
+FROM golang:${KONE_GO_VERSION}-bookworm AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && case "$(dpkg --print-architecture)" in \

@@ -8,6 +8,10 @@
 
 - Keep unresolved health incidents visible after a paused rule save or recovery of an unrelated business port.
 
+## Changes
+
+- CI and its container build use the Go toolchain declared in `go.mod`. Local development supports Go 1.27.0 and recommends Go 1.27.4.
+
 # 2026/11/15
 
 ## Bugfixes

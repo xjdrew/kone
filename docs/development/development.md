@@ -19,7 +19,9 @@ Windows 下的 Bun 检测、依赖安装与构建统一通过 Git Bash 解析命
 
 Web 脚本显式调用工具包的官方入口，避免依赖包管理器生成的 Windows `.exe` 启动器；任务失败由工具和 KONE 输出原因，just 不再追加重复的外层报错。仅调整环境入口时复用现有检查及实际构建验证，不新增环境模拟单测。
 
-CI 固定 Go 1.27.4、Node 26.13.0、Bun 1.4.4、just 1.59.0，容器发布使用 Go 1.27.4；这些验证版本与本地最低要求独立维护。`web/package.json` 的 `packageManager` 记录参考 Bun 版本，依赖仍由锁文件固定。
+CI 通过 `go-version-file: go.mod` 安装被测源码指定的 Go 工具链，容器验收也使用该版本。`go.mod` 的 `go` 行声明最低版本，`toolchain` 行指定推荐版本。本地使用默认的 `GOTOOLCHAIN=auto` 时，较旧的 Go 会尝试切换到推荐版本。
+
+CI 固定 Node 26.13.0、Bun 1.4.4 和 just 1.59.0。`web/package.json` 的 `packageManager` 记录参考 Bun 版本，依赖由锁文件固定。
 
 在仓库根目录运行：
 

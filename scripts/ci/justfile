@@ -500,7 +500,7 @@ docker-build *args:
     task_arguments docker-build "$@"
     if [[ "$TASK_HELP" == true ]]; then exit 0; fi
     if (( TASK_ARG_COUNT )); then set -- "${TASK_ARGS[@]}"; else set --; fi
-    docker build -f deploy/docker/Dockerfile -t kone:ci .
+    docker build --build-arg KONE_GO_VERSION -f deploy/docker/Dockerfile -t kone:ci .
 
 [group('Go, builds and quality')]
 [script('bash', '-euo', 'pipefail')]

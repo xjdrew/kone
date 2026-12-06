@@ -60,7 +60,7 @@ jobs:
           bun-version: '1.4.4'
       - uses: actions/setup-go@v7.0.0
         with:
-          go-version: '1.27.4'
+          go-version-file: go.mod
           cache: true
       - run: just ci web-deps
       - run: just ci test-web
@@ -218,7 +218,9 @@ jobs:
       - name: Build container from source
         id: container-build
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
-        run: just ci docker-build
+        run: |
+          sdk=$(go env GOVERSION)
+          KONE_GO_VERSION="${sdk#go}" just ci docker-build
       - name: Validate container configuration without privileges
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && steps.container-build.outcome == 'success' }}
         run: just ci docker-check
