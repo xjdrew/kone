@@ -50,7 +50,7 @@ flowchart LR
 
 代理开关左侧默认只显示实际经过命名代理的 ↑/↓ 速率。悬停打开状态详情，移入窗口继续查看；点击可固定，Escape/关闭/点击外部收起。详情显示代理与全部活跃连接、本次启用累计连接数（含失败/拒绝/取消）、KONE 与各实际出口累计载荷，以及 Fake-IP 域名、IPv4/IPv6 分配/容量、退役池、缓存和查询历史数量。累计流量刷新与暂停保留，再启用重计；持久 Fake-IP 地址归属不随启用或 TTL 失效清零。未知不显示为零，暂停快照另有提示。
 
-Traffic 直接展示 Connections 与 Connection health，没有 Overview 子页签。默认是代理活跃连接，点“查看已结束”切到历史，包含正常关闭、失败、拒绝、取消；出口筛选可看全部/直连/具体代理。Matched rule、来源进程、状态、字节和时间共用同一表，点击目标打开详情；Live 仅控制当前页面自动刷新。DNS 已移至顶栏 Outbounds 旁边，原 DNS 链接仍可跳转。
+Traffic 直接展示 Connections 与 Connection health，没有 Overview 子页签。默认是代理活跃连接，Status 开关默认只显示 active，关闭后显示全部连接，含活跃、建立中、正常关闭、失败、拒绝、取消；筛选栏只保留 Target、Outbound、Group by target、Status，出口可看全部/直连/具体代理。Matched rule、来源进程、状态、字节和时间共用同一表，点击目标打开详情；Live 仅控制当前页面自动刷新。DNS 已移至顶栏 Outbounds 旁边，原 DNS 链接仍可跳转。
 
 “已保存”和“运行版本”不同表示尚未应用或应用失败。查看提示后重试或撤销；不要重复点击启停来猜测任务结果。更详细的影响见 [配置指南](configuration.md)。
 

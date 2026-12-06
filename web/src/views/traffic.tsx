@@ -88,18 +88,13 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
     search.target,
   );
   const filterTarget = useDeferredValue(target);
-  const [protocol, setProtocol] = useWorkspaceState("traffic.protocol", "");
-  const [status, setStatus] = useWorkspaceState("traffic.status", "");
   const [outbound, setOutbound] = useWorkspaceState("traffic.outbound", "__proxy");
-  const [ended, setEnded] = useWorkspaceState("traffic.ended", false);
+  const [activeOnly, setActiveOnly] = useWorkspaceState("traffic.activeOnly", true);
   const [grouped, setGrouped] = useWorkspaceState("connections.grouped", false);
   const [frozen, setFrozen] = useWorkspaceState<Traffic | null>("traffic.frozen", null);
   const [liveEnabled, setLiveEnabled] = useWorkspaceState("traffic.live", true);
   const [selected, setSelected] = useWorkspaceState<Flow | null>("traffic.selected", null);
   const context = useConsole();
-  const [rule, setRule] = useWorkspaceState("traffic.rule", "");
-  const [since, setSince] = useWorkspaceState("traffic.since", "");
-  const [until, setUntil] = useWorkspaceState("traffic.until", "");
   useEffect(() => {
     // Router drill-downs intentionally replace only the target filter.
     // oxlint-disable-next-line react/set-state-in-effect
@@ -114,15 +109,12 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
   );
   const filter: TrafficFilter = {
     target: filterTarget || undefined,
-    protocol: protocol || undefined,
     status:
-      status ||
-      (evidence ? undefined : ended ? "ended" : outbound === "__proxy" ? "active-proxy" : "active"),
+      evidence || !activeOnly ? undefined : outbound === "__proxy" ? "active-proxy" : "active",
     proxy_only: outbound === "__proxy" && !evidence ? "true" : undefined,
     outbound: outbound && outbound !== "__proxy" ? outbound : undefined,
-    rule_id: rule || undefined,
-    since: search.window_start || (since ? new Date(since).toISOString() : undefined),
-    until: search.window_end || (until ? new Date(until).toISOString() : undefined),
+    since: search.window_start,
+    until: search.window_end,
     anchor: search.anchor || undefined,
     path_ids: search.path_ids || undefined,
     flow_ids: search.flow_ids || undefined,
@@ -158,7 +150,7 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
     });
   }
   const filters = (
-    <div className="toolbar">
+    <div className={`toolbar ${dns ? "" : styles.filters}`}>
       <input
         type="search"
         data-search
@@ -204,118 +196,39 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
           </select>
         </>
       )}
-      {search.view !== "dns" && (
-        <details className="filterDetails">
-          <summary>{t("common.filters")}</summary>
-          <div className="toolbar">
-            {" "}
-            <select
-              aria-label={t("common.protocol")}
-              value={protocol}
-              onChange={(event) => {
-                setProtocol(event.target.value);
-                changeFilter();
-              }}
-            >
-              <option value="">
-                {t("common.protocol")}: {t("common.all")}
-              </option>
-              <option value="tcp">TCP</option>
-              <option value="udp">UDP</option>
-            </select>
-            <select
-              aria-label={t("common.status")}
-              value={status}
-              onChange={(event) => {
-                const next = event.target.value;
-                setStatus(next);
-                if (next) setEnded(!["active", "active-proxy", "connecting"].includes(next));
-                changeFilter();
-              }}
-            >
-              <option value="">
-                {t("common.status")}: {t(ended ? "traffic.ended" : "traffic.active")}
-              </option>
-              {["active", "active-proxy", "closed", "failed", "rejected", "canceled"].map(
-                (value) => (
-                  <option key={value} value={value}>
-                    {t(`traffic.${value}`)}
-                  </option>
-                ),
-              )}
-            </select>
-            <Toggle checked={grouped} label={t("traffic.group")} onChange={setGrouped} />
-            <select
-              aria-label={t("traffic.rule")}
-              value={rule}
-              onChange={(event) => {
-                setRule(event.target.value);
-                changeFilter();
-              }}
-            >
-              <option value="">
-                {t("traffic.rule")}: {t("common.all")}
-              </option>
-              {context.document?.config.rules.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.type} {item.pattern} → {item.outbound}
-                </option>
-              ))}
-            </select>
-            <label>
-              {t("logs.from")}
-              <input
-                type="datetime-local"
-                value={since}
-                onChange={(event) => {
-                  setSince(event.target.value);
-                  changeFilter();
-                }}
-              />
-            </label>
-            <label>
-              {t("logs.to")}
-              <input
-                type="datetime-local"
-                value={until}
-                onChange={(event) => {
-                  setUntil(event.target.value);
-                  changeFilter();
-                }}
-              />
-            </label>
-          </div>
-        </details>
-      )}
-      {evidence && !dns && <span className="muted">{t("traffic.evidenceSelection")}</span>}
-      {(target ||
-        (!dns &&
-          (protocol ||
-            status ||
-            outbound !== "__proxy" ||
-            rule ||
-            since ||
-            until ||
-            evidence))) && (
-        <Button
-          tone="quiet"
-          onClick={() => {
-            setTarget("");
-            if (dns) {
-              void navigate({ to: "/dns", search: { target: "" }, replace: true });
-              return;
-            }
-            setProtocol("");
-            setStatus("");
-            setOutbound("__proxy");
-            setRule("");
-            setSince("");
-            setUntil("");
-            live();
-          }}
-        >
-          {t("common.resetFilters")}
-        </Button>
+      {!dns && (
+        <>
+          <Toggle checked={grouped} label={t("traffic.group")} onChange={setGrouped} />
+          <span id="connections-status-hint" className={styles.visuallyHidden}>
+            {t("traffic.statusFilterHint")}
+          </span>
+          <Button
+            role="switch"
+            aria-label={t("common.status")}
+            aria-checked={activeOnly && !evidence}
+            aria-describedby="connections-status-hint"
+            className={styles.statusFilter}
+            onClick={() => {
+              setActiveOnly(evidence ? true : !activeOnly);
+              changeFilter();
+              if (evidence)
+                void navigate({
+                  to: "/traffic",
+                  search: {
+                    ...search,
+                    anchor: "",
+                    path_ids: "",
+                    flow_ids: "",
+                    window_start: undefined,
+                    window_end: undefined,
+                  },
+                  replace: true,
+                });
+            }}
+          >
+            {t("common.status")}: {t(activeOnly && !evidence ? "traffic.active" : "common.all")}
+          </Button>
+        </>
       )}
     </div>
   );
@@ -326,19 +239,6 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
           <h1>{t(dns ? "dns.title" : "nav.connections")}</h1>
         </div>
         <div className="actions">
-          {!dns && (
-            <Button
-              aria-pressed={ended}
-              onClick={() => {
-                setEnded(!ended);
-                setStatus("");
-                live();
-              }}
-            >
-              {t("traffic.showEnded")}
-            </Button>
-          )}
-
           <Button
             role="switch"
             aria-checked={liveActive}
@@ -420,11 +320,14 @@ function Connections({
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useWorkspaceState<Set<string>>("connections.expanded", new Set());
-  const [paging, setPaging] = useWorkspaceState("connections.paging", { anchor: "", page: 0 });
-  const page = paging.anchor === data.anchor ? paging.page : 0;
+  const [paging, setPaging] = useWorkspaceState("connections.paging", {
+    anchor: "",
+    page: 0,
+    grouped,
+  });
   function setPage(value: number) {
     onFreeze();
-    setPaging({ anchor: data.anchor, page: value });
+    setPaging({ anchor: data.anchor, page: value, grouped });
   }
   const [extra, setExtra] = useWorkspaceState<{
     anchor: string;
@@ -436,6 +339,10 @@ function Connections({
   const records = extra?.anchor === data.anchor ? [...data.records, ...extra.flows] : data.records;
   const groups = groupFlows(records);
   const count = grouped ? groups.length : records.length;
+  const page = Math.min(
+    paging.anchor === data.anchor && paging.grouped === grouped ? paging.page : 0,
+    Math.max(0, Math.ceil(count / 50) - 1),
+  );
   const cursor = extra?.anchor === data.anchor ? extra.cursor : data.next_cursor;
   async function more() {
     onFreeze();

@@ -165,3 +165,37 @@
     justify-self: end;
   }
 }
+
+.statusFilter {
+  color: var(--muted);
+}
+.statusFilter[aria-checked="true"] {
+  color: var(--accent);
+}
+@media (max-width: 760px) {
+  .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .filters input[type="search"],
+  .filters select {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.filters .statusFilter {
+  white-space: normal;
+}

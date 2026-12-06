@@ -2,7 +2,7 @@
 
 ## Features
 
-- Consolidate proxy rates, connection totals and Fake-IP/DNS statistics into an on-demand top-bar panel; promote DNS to the main navigation and merge live/history connections into one Traffic table with matched rules. Edit connection-health outbounds directly from their current value.
+- Consolidate proxy rates, connection totals and Fake-IP/DNS statistics into an on-demand top-bar panel; promote DNS to the main navigation and merge live/history connections into one Traffic table with matched rules and four filters: Target, Outbound, Group by target and an Active/All Status switch. Edit connection-health outbounds directly from their current value.
 
 - Unify Web operation feedback and notifications in Status with session history, and dock Diagnostics, Logs and Status below the workspace with an adjustable height.
 

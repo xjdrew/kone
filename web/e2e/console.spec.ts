@@ -218,7 +218,7 @@ test("traffic evidence creates one precise TCP rule and scoped undo restores it"
 }) => {
   const data = await fixture(page);
   await page.goto("/#/traffic?view=connections");
-  await page.getByRole("button", { name: "Show ended", exact: true }).click();
+  await page.getByRole("switch", { name: "Status", exact: true }).click();
   await page.getByRole("combobox", { name: "Outbound", exact: true }).selectOption("");
   const row = page.getByRole("row").filter({ hasText: "149.154.167.50:443" });
   await row.getByRole("button", { name: "More actions" }).click();
@@ -342,7 +342,7 @@ test("live connection navigation and settings retain context; edits survive conf
 }) => {
   const data = await fixture(page);
   await page.goto("/#/traffic");
-  await page.getByRole("button", { name: "Show ended", exact: true }).click();
+  await page.getByRole("switch", { name: "Status", exact: true }).click();
   const evidenceURL = page.url();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: /Back to workspace/ }).click();
@@ -1280,6 +1280,13 @@ test("@compat unified Traffic retains connection evidence and reveals runtime to
       upload: 1,
       download: 2,
     }),
+    flowFixture({
+      id: "connecting",
+      target: "connecting.example:443",
+      status: "connecting",
+      effective_outbound: "",
+      attempted_outbound: "Local HTTP",
+    }),
     flowFixture({ id: "direct", target: "direct.example:443", effective_outbound: "direct" }),
     flowFixture({
       id: "closed",
@@ -1304,6 +1311,7 @@ test("@compat unified Traffic retains connection evidence and reveals runtime to
         (f) => f.status === "active" && !["direct", "reject"].includes(f.effective_outbound),
       );
     }
+    if (query.get("status") === "active") records = records.filter((f) => f.status === "active");
     if (query.get("status") === "ended")
       records = records.filter((f) => !["active", "connecting"].includes(f.status));
     if (query.get("proxy_only") === "true")
@@ -1322,6 +1330,12 @@ test("@compat unified Traffic retains connection evidence and reveals runtime to
     "Outbounds",
     "DNS",
   ]);
+  const statusFilter = page.getByRole("switch", { name: "Status", exact: true });
+  await expect(statusFilter).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Group by target", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show ended", exact: true })).toHaveCount(0);
+  await expect(page.locator(".filterDetails")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Protocol", exact: true })).toHaveCount(0);
   const connection = page.getByRole("button", { name: "active.example:443", exact: true });
   await expect(connection).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Matched rule", exact: true })).toBeVisible();
@@ -1366,11 +1380,28 @@ test("@compat unified Traffic retains connection evidence and reveals runtime to
   expect(data.requests.filter((r) => r.path === "/state").length).toBeGreaterThan(states);
   await live.click();
   await expect.poll(() => liveRequests).toBeGreaterThan(before);
-  await page.getByRole("button", { name: "Show ended", exact: true }).click();
+  await page.getByRole("switch", { name: "Status", exact: true }).click();
   await expect(page.getByRole("button", { name: "closed.example:443", exact: true })).toBeVisible();
-  await expect(connection).toHaveCount(0);
+  await expect(connection).toBeVisible();
   await page.getByRole("combobox", { name: "Outbound", exact: true }).selectOption("");
   await expect(page.getByRole("button", { name: "failed.example:443", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "connecting.example:443", exact: true }),
+  ).toBeVisible();
+  await expect(statusFilter).not.toBeChecked();
+  await statusFilter.click();
+  await expect(statusFilter).toBeChecked();
+  await expect(connection).toBeVisible();
+  await expect(page.getByRole("button", { name: "closed.example:443", exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: "connecting.example:443", exact: true }),
+  ).toHaveCount(0);
+  const grouping = page.getByRole("checkbox", { name: "Group by target", exact: true });
+  await grouping.check();
+  await expect(page.getByRole("button", { name: /active.example/ }).first()).toBeVisible();
+  await grouping.uncheck();
   await page.setViewportSize({ width: 320, height: 760 });
   await trigger.click();
   await expect(panel).toBeVisible();
