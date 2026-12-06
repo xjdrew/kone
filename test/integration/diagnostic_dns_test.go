@@ -44,10 +44,12 @@ func TestDNSComparisonUsesOSAndKONEThroughAuthenticatedAPIWithoutCapture(t *test
 	status, operation := call("POST", "diagnostics/dns", map[string]any{"name": "localhost", "type": "A"})
 	require.Equal(t, 202, status)
 	var result map[string]any
+	// Keep the entire polling window below the management request budget so
+	// the final state read remains possible on slower race-enabled runners.
 	require.Eventually(t, func() bool {
 		status, result = call("GET", "operations/"+operation["id"].(string), nil)
 		return status == 200 && result["status"] != "running"
-	}, 3*time.Second, 5*time.Millisecond)
+	}, 3*time.Second, 50*time.Millisecond)
 	require.Equal(t, "succeeded", result["status"])
 	rows := result["result"].(map[string]any)["results"].([]any)
 	require.Len(t, rows, 2)
