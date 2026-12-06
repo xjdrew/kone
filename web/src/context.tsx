@@ -44,6 +44,7 @@ interface ConsoleContext {
     credentials?: Record<string, Credentials>,
     inbound?: Document["inbound"],
   ) => Promise<Document>;
+  saved: (base: Document, result: Document, allowUndo: boolean) => Promise<void>;
   operation: Operation | null;
   track: (operation: Operation) => void;
   refresh: () => Promise<void>;
@@ -208,6 +209,14 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
     inbound = base.inbound,
   ) {
     const result = await api.save({ ...saveRequest(base, config, credentials), inbound });
+    await saved(
+      base,
+      result,
+      !credentials && JSON.stringify(base.config.outbounds) === JSON.stringify(config.outbounds),
+    );
+    return result;
+  }
+  async function saved(base: Document, result: Document, allowUndo: boolean) {
     client.setQueryData(["config"], result);
     await refresh();
     notify({
@@ -217,19 +226,17 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
           ? "common.applied"
           : "common.savedPaused",
       details: result.apply_error,
-      undo:
-        JSON.stringify(base.config.outbounds) !== JSON.stringify(config.outbounds) || credentials
-          ? undefined
-          : async () => {
-              const current = await api.document();
-              if (current.version !== result.version) throw new ApiError("version_conflict", 409);
-              // Version precondition refuses to overwrite subsequent local or remote edits.
-              await api.save(saveRequest({ ...base, version: current.version }, base.config));
-              notify({ key: "common.saved" });
-              await refresh();
-            },
+      undo: !allowUndo
+        ? undefined
+        : async () => {
+            const current = await api.document();
+            if (current.version !== result.version) throw new ApiError("version_conflict", 409);
+            // Version precondition refuses to overwrite subsequent local or remote edits.
+            await api.save(saveRequest({ ...base, version: current.version }, base.config));
+            notify({ key: "common.saved" });
+            await refresh();
+          },
     });
-    return result;
   }
   async function logout() {
     await request("/session/logout", { method: "POST", body: {} });
@@ -276,6 +283,7 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
         toast,
         notify,
         save,
+        saved,
         operation,
         track,
         refresh,

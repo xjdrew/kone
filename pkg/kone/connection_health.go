@@ -35,6 +35,7 @@ type HealthTransition struct {
 	Time       time.Time `json:"time"`
 }
 type HealthIncident struct {
+	WebUnreachable     bool               `json:"web_unreachable,omitempty"`
 	ResolutionRevision uint64             `json:"resolution_revision,omitempty"`
 	Transitions        []HealthTransition `json:"transitions,omitempty"`
 
@@ -87,6 +88,12 @@ func OpenHealthLedger(path string) (*HealthLedger, error) {
 	}
 	if state.Entries == nil {
 		return nil, errors.New("invalid connection health state")
+	}
+	for key, incident := range state.Entries {
+		if incident.Status == "attention" && incident.Reason == "web_unreachable" {
+			incident.WebUnreachable = true
+			state.Entries[key] = incident
+		}
 	}
 	l.next, l.entries = state.Next, state.Entries
 	return l, nil
@@ -153,6 +160,7 @@ func (l *HealthLedger) Observe(domain, scope, reason string, result HealthResult
 		e.Resolution = ""
 		e.ClosedAt = time.Time{}
 	}
+	e.WebUnreachable = e.WebUnreachable || reason == "web_unreachable"
 	e.Reason, e.Last = reason, result.Time
 	e.Count++
 	replaced := false
@@ -189,6 +197,7 @@ func (l *HealthLedger) Resolve(domain, scope string, generation uint64, resoluti
 		return errors.New("connection health evidence is stale")
 	}
 	e := cloneHealthIncident(old)
+	e.WebUnreachable = false
 	e.Status = "history"
 	if resolution == "automatic" {
 		e.Status = "adjusted"
@@ -255,7 +264,7 @@ func (l *HealthLedger) Filtered(offset, limit int, status, search string) ([]Hea
 
 // Refresh merges current probe evidence without manufacturing a failure or
 // erasing an outstanding business fault on another protocol/port.
-func (l *HealthLedger) Refresh(domain, scope string, results []HealthResult) error {
+func (l *HealthLedger) Refresh(domain, scope string, results []HealthResult, webStatus string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	key := healthKey(domain, scope)
@@ -264,6 +273,12 @@ func (l *HealthLedger) Refresh(domain, scope string, results []HealthResult) err
 	if !exists {
 		l.next++
 		entry = HealthIncident{ID: l.next, Generation: 1, Domain: normalizeDomain(domain), Scope: scope, Status: "observed", First: time.Now()}
+	}
+	switch webStatus {
+	case "reachable":
+		entry.WebUnreachable = false
+	case "failed":
+		entry.WebUnreachable = true
 	}
 	for _, result := range results {
 		if result.Source == "candidate" {

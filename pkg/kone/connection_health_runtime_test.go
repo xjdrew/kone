@@ -83,6 +83,13 @@ func TestHealthAutoRequiresRepeatAndFreshEvidenceAndCanPin(t *testing.T) {
 	state, err := one.HealthData(HealthQuery{})
 	require.NoError(t, err)
 	require.Equal(t, "adjusted", state.Entries[0].Status)
+	pin := HealthAction{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7, Temporary: map[uint16]string{80: "office"}}
+	_, err = one.HealthAction(pin)
+	require.ErrorContains(t, err, "selection changed")
+	pin.Temporary = state.Entries[0].Temporary
+	pinned, err := one.HealthAction(pin)
+	require.NoError(t, err)
+	require.Equal(t, pin.Temporary, pinned.Suggestions)
 	_, err = one.HealthAction(HealthAction{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7})
 	require.NoError(t, err)
 	h.evidence[healthKey(e.domain, "")] = healthEvidence{expires: time.Now().Add(-time.Minute)}
@@ -127,6 +134,58 @@ func TestHealthBusinessPortIsNotClearedByWebSuccess(t *testing.T) {
 	h.check(e)
 	state, _ := one.HealthData(HealthQuery{})
 	require.Equal(t, "attention", state.Entries[0].Status)
+}
+
+func TestHealthWebFailureSurvivesBusinessPortRecovery(t *testing.T) {
+	one, h, e := healthTestEngine(t)
+	_, err := h.ledger.Observe(e.domain, "", "business_failed", HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
+	require.NoError(t, err)
+	webStatus := "failed"
+	h.probeDial = func(_ context.Context, _ string, target string, _ bool, _ uint64, _ diagnosticProbePlan) (DiagnosticResult, error) {
+		_, port, _ := net.SplitHostPort(target)
+		status := webStatus
+		if port == "8443" {
+			status = "reachable"
+		}
+		return DiagnosticResult{Status: status}, nil
+	}
+	for _, status := range []string{"failed", "unknown", "reachable"} {
+		webStatus = status
+		h.tokens = 6
+		h.check(e)
+		state, err := one.HealthData(HealthQuery{})
+		require.NoError(t, err)
+		if status == "reachable" {
+			require.Equal(t, "history", state.Entries[0].Status)
+		} else {
+			require.Equal(t, "attention", state.Entries[0].Status)
+			require.Equal(t, "web_unreachable", state.Entries[0].Reason)
+		}
+	}
+}
+
+func TestHealthCannotCloseWebFaultBySwitchingOnlyTheBusinessPort(t *testing.T) {
+	one, h, e := healthTestEngine(t)
+	one.policy.Load().cfg.Policy.Smart.AutoEnabled = true
+	_, err := h.ledger.Observe(e.domain, "", "business_failed", HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
+	require.NoError(t, err)
+	h.probeDial = func(_ context.Context, outbound, target string, _ bool, _ uint64, _ diagnosticProbePlan) (DiagnosticResult, error) {
+		status := "failed"
+		if outbound == "office" && strings.HasSuffix(target, ":8443") {
+			status = "reachable"
+		}
+		return DiagnosticResult{Status: status}, nil
+	}
+	h.check(e)
+	h.failures[healthKey(e.domain, "")] = time.Now().Add(-time.Minute)
+	h.tokens = 6
+	h.check(e)
+	state, err := one.HealthData(HealthQuery{})
+	require.NoError(t, err)
+	require.True(t, state.Entries[0].WebUnreachable)
+	require.Equal(t, "attention", state.Entries[0].Status)
+	require.Equal(t, "office", state.Entries[0].Suggestions[8443])
+	require.Empty(t, state.Entries[0].Temporary)
 }
 
 func TestHealthWorkersPersistFailuresWithoutWaitingForPublicProbes(t *testing.T) {

@@ -6,12 +6,22 @@
 
 | 工具 | 项目版本或要求 |
 | --- | --- |
-| Go | 1.27.4，与 `go.mod` 一致 |
-| Node.js | 26.13.0，任务与发布脚本使用；附带 npm |
-| Bun | 1.4.4，前端锁文件、开发、构建与快速测试 |
-| just | 1.59.0 |
+| Go | 1.27 及以上，`go.mod` 声明最低版本 |
+| Node.js | 22.12 及以上，任务与发布脚本使用；附带 npm |
+| Bun | 1.4 及以上，前端锁文件、开发、构建与快速测试 |
+| just | 1.55 及以上 |
 | Git、Bash | Windows 使用 Git Bash |
 | C 编译器 / CGO | 执行 race 检查时需要 |
+
+本地初始化按最低兼容版本检查，允许更高的稳定版本，不要求与 CI 完全一致。Go 版本探测使用本机 SDK，不触发工具链自动下载。Git、Bash、npm 只检查可执行性；Windows 使用 Git Bash，并确保 `go`、`bun` 等命令已加入当前终端的 PATH。
+
+Windows 下的 Bun 检测、依赖安装与构建统一通过 Git Bash 解析命令，兼容直接安装的 `bun.exe` 和 npm 等安装方式生成的启动脚本。
+
+Web 脚本显式调用工具包的官方入口，避免依赖包管理器生成的 Windows `.exe` 启动器；任务失败由工具和 KONE 输出原因，just 不再追加重复的外层报错。仅调整环境入口时复用现有检查及实际构建验证，不新增环境模拟单测。
+
+CI 通过 `go-version-file: go.mod` 安装被测源码指定的 Go 工具链，容器验收也使用该版本。`go.mod` 的 `go` 行声明最低版本，`toolchain` 行指定推荐版本。本地使用默认的 `GOTOOLCHAIN=auto` 时，较旧的 Go 会尝试切换到推荐版本。
+
+CI 固定 Node 26.13.0、Bun 1.4.4 和 just 1.59.0。`web/package.json` 的 `packageManager` 记录参考 Bun 版本，依赖由锁文件固定。
 
 在仓库根目录运行：
 
@@ -51,11 +61,11 @@ flowchart LR
 
 ## 3. 日常修改流程
 
-1. 读取根 [AGENTS.md](../../AGENTS.md) 及修改目录的约束；新任务从最新 `origin/master` 建立 `codex/<topic>`，相关任务复用分支。
+1. 读取修改目录的约束；新任务从最新 `origin/master` 建立 `codex/<topic>`，相关任务复用分支。
 2. 检查实现与测试，确定输入边界、兼容性和失败路径。并行编辑使用独立 worktree。
 3. 实现最小变更。Go 使用 `gofmt`、`log/slog` 和严格 TOML；代码放 `cmd/`、`pkg/`，前端资源使用 LF。
 4. 补包内单元测试与 `test/integration/` 端到端测试；缺陷修复补回归。行为或配置变化同步更新文档、示例和用户向 CHANGELOG。
-5. 执行相关检查，审查 diff，仅提交本任务文件。新增依赖先确认维护状态、平台兼容性与许可要求。
+5. 执行相关检查，审查 diff，仅提交本任务文件。保留用户改动。新增依赖先确认维护状态、平台兼容性与 GPL-3.0-or-later 许可要求。修改系统网络前校验配置，检查并发与外部输入，日志中隐藏凭据。
 
 ## 4. 选择质量检查
 
@@ -133,4 +143,4 @@ Windows 网关额外放行规则可通过 `just ci windows-firewall-update --hel
 
 内置 GeoIP 来源与摘要见 [DB-IP 归因](../../licenses/DB-IP.md)。转换入口为 `just ci geoip-convert --help`；更新时一并提交来源清单、归因、数据回归与生成资产。运行时导入见 [配置指南](../user/configuration.md#6-geoip-数据)。
 
-PR 标题用 Conventional Commits。推送后用 `gh` 创建或更新面向 `master` 的 PR，检查并修复 CI；不直接推送 master 或自行合并。提交说明写清行为变化、验证结果和未验证的平台边界。
+CHANGELOG 按日期或版本归类，使用 Features、Bugfixes 和 Changes，每项概述用户可感知的变化或必要迁移。PR 标题用 Conventional Commits。指定版本时在合并提交保留 `Release-As: X.Y.Z`，只能提高自动计算的版本。推送后用 `gh` 创建或更新面向 `master` 的 PR，检查并修复 CI；不直接推送 master 或自行合并。提交说明写清行为变化、验证结果和未验证的平台边界。
