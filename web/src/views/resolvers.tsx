@@ -16,7 +16,7 @@ export function ResolverFields({
   const { t } = useTranslation();
   const { state } = useConsole();
   const info = useQuery({
-    queryKey: ["dns-configuration", state.state, state.running_version, state.saved_version],
+    queryKey: ["dns-configuration", state.data_state, state.running_version, state.saved_version],
     queryFn: ({ signal }) => api.dnsConfiguration(signal),
   });
   const mode = dns.mode || "";

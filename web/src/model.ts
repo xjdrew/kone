@@ -20,7 +20,6 @@ export interface RemoteAccess {
   urls: string[];
 }
 export interface RuntimeState {
-  state: string;
   control_state: string;
   data_state: string;
   host: string;

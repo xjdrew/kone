@@ -41,7 +41,7 @@ func TestDNSRecoveryOnlyMutatesVerifiedEntriesAndRechecksBeforeClearing(t *testi
 	mu.Unlock()
 	require.NoError(t, c.Recover(t.Context()))
 	require.NoFileExists(t, c.journalPath())
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 }
 
 func TestDNSRecoveryRetainsJournalOnFailureCancellationOrNoEffect(t *testing.T) {
@@ -67,7 +67,7 @@ func TestDNSRecoveryRetainsJournalOnFailureCancellationOrNoEffect(t *testing.T) 
 			require.Error(t, c.Recover(ctx))
 			require.Equal(t, 1, calls)
 			require.FileExists(t, c.journalPath())
-			require.Equal(t, "paused", c.State().State)
+			require.Equal(t, "paused", c.State().DataState)
 			require.NotEmpty(t, c.State().LastError, "paused capture retains the explicit recovery failure")
 		})
 	}

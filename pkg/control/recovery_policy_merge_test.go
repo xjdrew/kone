@@ -40,7 +40,7 @@ func TestAutomaticMaintenanceNeverRestoresMachineDNS(t *testing.T) {
 				require.Zero(t, factoryCalls, "capture cannot start before explicit resolver recovery")
 				require.Zero(t, recoveryCalls, "automatic maintenance cannot launch UAC or mutate NRPT")
 				require.Equal(t, version, c.doc.Version, "reset cannot discard intent while a DNS lease remains")
-				require.Equal(t, "paused", c.State().State)
+				require.Equal(t, "paused", c.State().DataState)
 				if journal {
 					after, err := os.ReadFile(c.journalPath())
 					require.NoError(t, err)

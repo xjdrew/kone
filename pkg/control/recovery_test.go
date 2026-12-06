@@ -143,7 +143,7 @@ func TestRecoveryNeverClearsAnActiveCaptureRecord(t *testing.T) {
 	enable(t, c)
 	require.NoError(t, c.Start(t.Context()))
 	require.ErrorContains(t, c.Recover(t.Context()), "pause capture")
-	require.Equal(t, "running", c.State().State)
+	require.Equal(t, "running", c.State().DataState)
 	require.FileExists(t, c.journalPath())
 	require.NoError(t, c.Pause(t.Context()))
 	require.NoFileExists(t, c.journalPath())

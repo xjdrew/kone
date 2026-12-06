@@ -202,5 +202,5 @@ func TestImportExportRoundTripAndSafeDefaults(t *testing.T) {
 	require.Equal(t, 200, request(t, c, token, "POST", "/api/v1/config/defaults", map[string]any{"base_version": c.doc.Version}).Code)
 	require.Empty(t, c.doc.Config.Outbounds)
 	require.True(t, c.doc.Inbound.Enabled)
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 }

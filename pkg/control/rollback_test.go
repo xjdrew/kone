@@ -28,7 +28,7 @@ func TestControlStartupPersistenceFailuresStopTheEngine(t *testing.T) {
 				require.NoError(t, os.Mkdir(c.confirmedPath(), 0700))
 			}
 			require.Error(t, c.Start(context.Background()))
-			require.Equal(t, "paused", c.State().State)
+			require.Equal(t, "paused", c.State().DataState)
 			require.NotEmpty(t, c.State().LastError)
 			if stage != "journal" {
 				select {
@@ -85,7 +85,7 @@ func TestCleanupFailureBlocksRestartAndReportsUnrestoredState(t *testing.T) {
 	require.NoError(t, err)
 	enable(t, c)
 	require.Error(t, c.Start(context.Background()))
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.FileExists(t, c.journalPath())
 	require.True(t, c.Preflight(context.Background()).Ready)
 	// Simulate the recorded device surviving a failed cleanup. Inspecting this
@@ -97,7 +97,7 @@ func TestCleanupFailureBlocksRestartAndReportsUnrestoredState(t *testing.T) {
 	require.NotEmpty(t, devices)
 	require.NoError(t, c.recordRecoveryDevice(record.RunID, devices[0].Name, devices[0].Index))
 	require.ErrorIs(t, c.Start(context.Background()), errAutomaticRecovery)
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.ErrorContains(t, c.Close(), "Could not restore")
 	require.ErrorContains(t, c.Close(), "Could not restore")
 }

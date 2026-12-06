@@ -99,5 +99,5 @@ func TestConfigurationResetRequiresPausedCaptureAndPersistsDefaults(t *testing.T
 	defer reopened.Close()
 	require.Equal(t, reset["version"], float64(reopened.State().SavedVersion))
 	require.Equal(t, "TUN", reopened.Document()["inbound"].(control.Inbound).Name)
-	require.Equal(t, "paused", reopened.State().State)
+	require.Equal(t, "paused", reopened.State().DataState)
 }

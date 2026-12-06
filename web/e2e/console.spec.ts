@@ -589,7 +589,7 @@ test("@compat Resolvers separates Host and Gate from automatic upstream selectio
   page,
 }) => {
   const data = await fixture(page);
-  data.state.state = "paused";
+  data.state.data_state = "paused";
   data.state.capture_locked = false;
   await page.goto("/#/settings?section=resolvers");
   await expect(page.getByRole("button", { name: "Host · this PC", exact: true })).toHaveAttribute(
@@ -629,7 +629,6 @@ test("@compat health combines ports and saves an outbound choice without a probe
 }) => {
   const data = await fixture(page);
   data.state.data_state = "running";
-  data.state.state = "running";
   data.document.capture_locked = true;
   data.document.config.policy = undefined;
   data.document.config.rules[0]!.outbound = "direct";
@@ -789,7 +788,6 @@ test("@compat health combines ports and saves an outbound choice without a probe
   entry.status = "attention";
   data.document.config.policy = { mode: "custom" };
   data.state.data_state = "paused";
-  data.state.state = "paused";
   await page.reload();
   const auto = health.getByRole("checkbox", {
     name: "Automatically select outbounds",
@@ -1256,7 +1254,7 @@ test("@compat unified Traffic retains connection evidence and reveals runtime to
   page,
 }) => {
   const data = await fixture(page);
-  data.state.state = data.state.data_state = "running";
+  data.state.data_state = "running";
   const traffic = trafficFixture();
   data.state.totals = {
     ...traffic.totals,
@@ -1423,7 +1421,7 @@ test("@compat unapplied configuration appears only as a conditional top-bar acti
   page,
 }) => {
   const data = await fixture(page);
-  data.state.state = data.state.data_state = "running";
+  data.state.data_state = "running";
   data.state.running_version = data.state.saved_version;
   await page.goto("/#/outbounds");
   const apply = page

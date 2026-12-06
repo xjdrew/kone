@@ -13,7 +13,7 @@ func TestManagementDNSDefaultKeepsCapturePausedAndPreservesSavedGateMode(t *test
 	options := Options{Directory: t.TempDir(), Factory: func(*kone.KoneConfig) (Engine, error) { starts.Add(1); return newMemoryEngine(), nil }}
 	c := testController(t, options)
 	require.Equal(t, kone.SupportsSystemDNS(), c.doc.Config.DNS.SystemEnabled())
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.True(t, c.doc.Inbound.Enabled)
 	require.Zero(t, starts.Load(), "initializing management never starts system DNS or capture")
 	request := currentRequest(c)
@@ -28,6 +28,6 @@ func TestManagementDNSDefaultKeepsCapturePausedAndPreservesSavedGateMode(t *test
 	again := testController(t, options)
 	require.False(t, again.doc.Config.DNS.SystemEnabled(), "saved Gate mode must not be reset to Host")
 	require.Equal(t, "gate", again.doc.Config.DNS.Mode)
-	require.Equal(t, "paused", again.State().State)
+	require.Equal(t, "paused", again.State().DataState)
 	require.Zero(t, starts.Load())
 }

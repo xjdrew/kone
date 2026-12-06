@@ -98,7 +98,6 @@ type Controller struct {
 type State struct {
 	ControlState     string         `json:"control_state"`
 	DataState        string         `json:"data_state"`
-	State            string         `json:"state"`
 	Version          string         `json:"version"`
 	SavedVersion     uint64         `json:"saved_version"`
 	RunningVersion   uint64         `json:"running_version"`
@@ -312,7 +311,7 @@ func (c *Controller) State() State {
 	if c.engine == nil && (state == "recovery_required" || state == "recovery_failed") {
 		state = "paused"
 	}
-	return State{ControlState: control, DataState: state, State: state, Version: c.version, SavedVersion: c.doc.Version, RunningVersion: c.runningVersion, ConfirmedVersion: c.confirmed.Version, LastError: c.lastError, ConfigError: c.configError, Host: host, Scope: "Only traffic entering KONE; DNS, diagnostics and business traffic are separate", Capabilities: capabilities, Time: c.now(), CaptureLocked: c.captureLocked()}
+	return State{ControlState: control, DataState: state, Version: c.version, SavedVersion: c.doc.Version, RunningVersion: c.runningVersion, ConfirmedVersion: c.confirmed.Version, LastError: c.lastError, ConfigError: c.configError, Host: host, Scope: "Only traffic entering KONE; DNS, diagnostics and business traffic are separate", Capabilities: capabilities, Time: c.now(), CaptureLocked: c.captureLocked()}
 }
 
 func (c *Controller) Document() map[string]any {

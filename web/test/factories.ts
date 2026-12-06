@@ -59,7 +59,6 @@ export function documentFixture(): Document {
 }
 export function stateFixture(): RuntimeState {
   return {
-    state: "paused",
     control_state: "ready",
     data_state: "paused",
     host: "kone-dev",

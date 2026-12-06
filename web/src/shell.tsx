@@ -47,7 +47,7 @@ export function Shell() {
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const running = state.data_state === "running" || state.state === "running";
+  const running = state.data_state === "running";
   async function checkReadiness() {
     setBusy(true);
     setError(null);

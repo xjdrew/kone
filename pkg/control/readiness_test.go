@@ -16,7 +16,7 @@ func TestFreshReadinessOnlyBlocksOnInvalidEnvironment(t *testing.T) {
 	c := testController(t, Options{Preflight: func(context.Context, *kone.KoneConfig) kone.PreflightReport {
 		return kone.PreflightReport{Ready: false, Issues: []kone.PreflightIssue{{Code: "outbound_interface", Severity: "error", Message: "physical interface unavailable"}, {Code: "network_overlap", Severity: "error", Message: "TUN network overlaps"}}}
 	}})
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.True(t, c.doc.Inbound.Enabled)
 	require.Empty(t, c.doc.Config.Core.Tun, "platform backend allocates an available native name (utunN on macOS)")
 	require.NoError(t, c.doc.Config.Validate())
@@ -155,7 +155,7 @@ func TestReadinessLeavesPreviousCaptureMaintenanceToStart(t *testing.T) {
 		require.Nil(t, report.Recovery, "normal readiness does not expose maintenance metadata")
 		require.Empty(t, report.Blockers)
 		require.True(t, c.Preflight(t.Context()).Ready)
-		require.Equal(t, "paused", c.State().State)
+		require.Equal(t, "paused", c.State().DataState)
 		require.FileExists(t, c.journalPath(), "readiness must not perform cleanup")
 	}
 	require.NoError(t, os.WriteFile(c.journalPath(), []byte("invalid"), 0600))

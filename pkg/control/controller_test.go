@@ -79,7 +79,7 @@ func TestPersistentManagementNeverInheritsHostProxy(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://deliberately-unreachable.invalid:1")
 	dir := t.TempDir()
 	c := testController(t, Options{Directory: dir})
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.Empty(t, c.doc.Config.Outbounds)
 	require.True(t, c.doc.Inbound.Enabled)
 	r := currentRequest(c)
@@ -148,7 +148,7 @@ func TestCaptureLifecycleVersionsAndUndo(t *testing.T) {
 		group.Go(func() { require.NoError(t, c.Pause(context.Background())); _ = c.Document(); _ = c.State() })
 	}
 	group.Wait()
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.NoFileExists(t, c.journalPath())
 	require.ErrorContains(t, c.Apply(context.Background()), "paused")
 	require.NoError(t, c.Start(context.Background()))
@@ -159,7 +159,7 @@ func TestCaptureLifecycleVersionsAndUndo(t *testing.T) {
 	require.NoError(t, c.Pause(context.Background()))
 	_, err = c.Save(r)
 	require.NoError(t, err)
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.NoError(t, c.Close())
 	require.ErrorContains(t, c.Start(context.Background()), "stopping")
 }
@@ -200,7 +200,7 @@ func TestStartupFailuresKeepManagementAndRollback(t *testing.T) {
 				require.Equal(t, uint64(2), c.State().RunningVersion)
 			} else {
 				require.Error(t, err)
-				require.Equal(t, "paused", c.State().State)
+				require.Equal(t, "paused", c.State().DataState)
 			}
 			require.Equal(t, "ready", c.State().ControlState)
 		})
@@ -267,16 +267,16 @@ func TestControllerJournalDoesNotInventAnActiveCaptureState(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "capture.json"), []byte("invalid"), 0600))
 	c := testController(t, Options{Directory: dir})
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.Empty(t, c.State().LastError)
 	enable(t, c)
 	require.ErrorIs(t, c.Start(context.Background()), errAutomaticRecovery)
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.Error(t, c.Recover(context.Background()))
 	require.FileExists(t, c.journalPath())
 	require.NoError(t, os.Remove(c.journalPath()))
 	require.NoError(t, c.Recover(context.Background()))
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 }
 
 func waitOperation(t *testing.T, c *Controller, id string) Operation {

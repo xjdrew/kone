@@ -213,6 +213,6 @@ func TestSavedDomainRuleDefaultsAndSimulationIdentifyFinalOverHTTP(t *testing.T)
 	require.Equal(t, "reject", fallback["outbound"])
 	fallback = call("POST", "rules/simulate", map[string]any{"target": "203.0.113.9", "protocol": "tcp", "port": 443})
 	require.Equal(t, "builtin:default", fallback["rule_id"])
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.Empty(t, c.Operations(), "rule simulation never opens a diagnostic connection")
 }

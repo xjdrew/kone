@@ -179,6 +179,6 @@ func TestManagementConfigurationCaptureAndPauseEndToEnd(t *testing.T) {
 	reopened, err := control.New(control.Options{Directory: directory})
 	require.NoError(t, err)
 	defer reopened.Close()
-	require.Equal(t, "paused", reopened.State().State)
+	require.Equal(t, "paused", reopened.State().DataState)
 	require.Equal(t, finalVersion, reopened.State().SavedVersion)
 }

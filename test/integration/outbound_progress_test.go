@@ -122,7 +122,7 @@ func TestExplicitOutboundProbeReportsLiveProgressAndMeasuredEvidenceOverHTTP(t *
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "private-probe-key")
 	require.NotContains(t, string(encoded), "probe-user")
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 
 	call("POST", "config/defaults", map[string]any{"base_version": saved["version"]})
 	stale, err := json.Marshal(map[string]any{"base_version": saved["version"], "outbound_id": outbound["id"], "tls": false})
