@@ -273,7 +273,7 @@ export function ConnectionHealth({ live }: { live: boolean }) {
         <table className="dataTable">
           <thead>
             <tr>
-              {["target", "outbound", "ports", "reason", "actions"].map((value) => (
+              {["target", "outbound", "ports", "reason"].map((value) => (
                 <th key={value}>{t(`health.column.${value}`)}</th>
               ))}
             </tr>
@@ -320,11 +320,27 @@ export function ConnectionHealth({ live }: { live: boolean }) {
                       {e.scope && <small>{e.scope}</small>}
                     </td>
                     <td>
-                      {outbounds.length === 1
-                        ? outbounds[0]
-                        : outbounds.length > 1
-                          ? t("health.byPort")
-                          : "—"}
+                      {" "}
+                      <TargetOutbound
+                        target={e.domain}
+                        config={doc.config}
+                        busy={busy}
+                        disabled={!context.admin}
+                        error={error}
+                        open={editing === e.id}
+                        onOpenChange={(open) => {
+                          if (busy) return;
+                          setError(undefined);
+                          setEditing(open ? e.id : undefined);
+                        }}
+                        onSelect={(match, outbound) => void chooseOutbound(e, match, outbound)}
+                      >
+                        {outbounds.length === 1
+                          ? outbounds[0]
+                          : outbounds.length > 1
+                            ? t("health.byPort")
+                            : t("health.chooseOutbound")}
+                      </TargetOutbound>
                     </td>
                     <td className={styles.ports}>
                       {ports.length
@@ -361,28 +377,10 @@ export function ConnectionHealth({ live }: { live: boolean }) {
                         </div>
                       ))}
                     </td>
-                    <td aria-label={t("health.column.actions")}>
-                      <div className="actions">
-                        <TargetOutbound
-                          target={e.domain}
-                          config={doc.config}
-                          busy={busy}
-                          disabled={!context.admin}
-                          error={error}
-                          open={editing === e.id}
-                          onOpenChange={(open) => {
-                            if (busy) return;
-                            setError(undefined);
-                            setEditing(open ? e.id : undefined);
-                          }}
-                          onSelect={(match, outbound) => void chooseOutbound(e, match, outbound)}
-                        />
-                      </div>
-                    </td>
                   </tr>
                   {expanded === e.id && (
                     <tr>
-                      <td colSpan={5}>
+                      <td colSpan={4}>
                         <div className={styles.evidenceHeading}>
                           {e.status === "adjusted" && temporary.length > 0 && (
                             <Button
@@ -468,7 +466,7 @@ export function ConnectionHealth({ live }: { live: boolean }) {
             })}
             {!rows.length && (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={4} className="muted">
                   {t("health.empty")}
                 </td>
               </tr>

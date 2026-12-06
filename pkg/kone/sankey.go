@@ -109,7 +109,7 @@ func (o *TrafficObserver) path(record *FlowRecord) string {
 	return id
 }
 
-func (o *TrafficObserver) countPath(flowID, pathID string, upload, download, connections, failures uint64) {
+func (o *TrafficObserver) countPath(flowID, pathID string, upload, download, connections, failures uint64) *trafficBucket {
 	path := o.paths[pathID]
 	if path == nil {
 		path = o.paths["other"]
@@ -146,6 +146,7 @@ func (o *TrafficObserver) countPath(flowID, pathID string, upload, download, con
 	} else {
 		bucket.truncated = true
 	}
+	return bucket
 }
 
 func mergePathCount(destination *pathCounts, value pathCounts) {
@@ -266,7 +267,7 @@ func (o *TrafficObserver) sankeyLocked(query TrafficQuery, options SankeyOptions
 			pathFlowIDs[pathID] = append(pathFlowIDs[pathID], id)
 			mergePathCount(&accounted, count)
 		}
-		if options.Metric != "cumulative" && query.Protocol == "" && query.Status == "" && query.Outbound == "" && query.RuleID == "" && query.Inbound == "" && query.Target == "" && query.Source == "" && len(query.PathIDs) == 0 && len(query.FlowIDs) == 0 && query.Anchor == "" {
+		if !query.ProxyOnly && options.Metric != "cumulative" && query.Protocol == "" && query.Status == "" && query.Outbound == "" && query.RuleID == "" && query.Inbound == "" && query.Target == "" && query.Source == "" && len(query.PathIDs) == 0 && len(query.FlowIDs) == 0 && query.Anchor == "" {
 			missing := pathCounts{}
 			if allWindow.Upload >= accounted.Upload {
 				missing.Upload = allWindow.Upload - accounted.Upload

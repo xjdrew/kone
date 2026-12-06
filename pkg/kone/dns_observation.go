@@ -289,27 +289,31 @@ func (d *Dns) Maintain(ctx context.Context) error {
 }
 
 type DNSRuntimeStatus struct {
-	FakeIPPools             []FakeIPPoolStatus `json:"fake_ip_pools"`
-	RetiredPools            []string           `json:"retired_fake_ip_pools"`
-	Mode                    string             `json:"mode"`
-	ListenAddress           string             `json:"listen_address"`
-	PublicFallback          bool               `json:"public_fallback"`
-	SystemRequested         bool               `json:"system_requested"`
-	SystemActive            bool               `json:"system_active"`
-	Automatic               bool               `json:"automatic"`
-	Servers                 []string           `json:"servers"`
-	Rules                   []DNSRouteConfig   `json:"rules"`
-	HistoryLimit            int                `json:"history_limit"`
-	HistoryRetentionSeconds int64              `json:"history_retention_seconds"`
-	HistoryDropped          uint64             `json:"history_dropped"`
-	CacheEntries            int                `json:"cache_entries"`
-	CacheLimit              int                `json:"cache_limit"`
-	TCP                     bool               `json:"tcp"`
-	UpstreamTCP             bool               `json:"upstream_tcp"`
-	IPv6                    bool               `json:"ipv6"`
-	SystemSource            string             `json:"system_source"`
-	SearchDomains           []string           `json:"search_domains"`
-	Warnings                []string           `json:"warnings"`
+	FakeIPDomains            int                `json:"fake_ip_domains"`
+	FakeIPOwnershipAvailable bool               `json:"fake_ip_ownership_available"`
+	RetiredPoolStatus        []FakeIPPoolStatus `json:"retired_pool_status,omitempty"`
+	HistoryEntries           int                `json:"history_entries"`
+	FakeIPPools              []FakeIPPoolStatus `json:"fake_ip_pools"`
+	RetiredPools             []string           `json:"retired_fake_ip_pools"`
+	Mode                     string             `json:"mode"`
+	ListenAddress            string             `json:"listen_address"`
+	PublicFallback           bool               `json:"public_fallback"`
+	SystemRequested          bool               `json:"system_requested"`
+	SystemActive             bool               `json:"system_active"`
+	Automatic                bool               `json:"automatic"`
+	Servers                  []string           `json:"servers"`
+	Rules                    []DNSRouteConfig   `json:"rules"`
+	HistoryLimit             int                `json:"history_limit"`
+	HistoryRetentionSeconds  int64              `json:"history_retention_seconds"`
+	HistoryDropped           uint64             `json:"history_dropped"`
+	CacheEntries             int                `json:"cache_entries"`
+	CacheLimit               int                `json:"cache_limit"`
+	TCP                      bool               `json:"tcp"`
+	UpstreamTCP              bool               `json:"upstream_tcp"`
+	IPv6                     bool               `json:"ipv6"`
+	SystemSource             string             `json:"system_source"`
+	SearchDomains            []string           `json:"search_domains"`
+	Warnings                 []string           `json:"warnings"`
 }
 
 func (one *One) DNSQueries() []DNSQueryEvent {
@@ -347,6 +351,12 @@ func (one *One) DNSStatus() DNSRuntimeStatus {
 			status.FakeIPPools = append(status.FakeIPPools, table.ownershipStatus())
 		}
 	}
+	domains, retired := one.fakeIPOwnershipSummary()
+	status.RetiredPoolStatus = retired
+	if domains != nil {
+		status.FakeIPDomains = *domains
+		status.FakeIPOwnershipAvailable = true
+	}
 	status.SystemActive = one.systemDNSActive.Load()
 	status.Servers = append(status.Servers, d.nameservers...)
 	for _, route := range d.routes {
@@ -369,6 +379,11 @@ func (one *One) DNSStatus() DNSRuntimeStatus {
 	if d.history != nil {
 		d.history.mu.Lock()
 		status.HistoryLimit = len(d.history.entries)
+		for _, event := range d.history.entries {
+			if event.ID != "" && event.Time.Add(d.history.retention).After(time.Now()) {
+				status.HistoryEntries++
+			}
+		}
 		status.HistoryRetentionSeconds = int64(d.history.retention / time.Second)
 		status.HistoryDropped = d.history.dropped
 		d.history.mu.Unlock()

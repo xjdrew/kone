@@ -214,6 +214,9 @@ export interface Totals {
   upload: number;
   download: number;
   bytes: number;
+  proxy_active?: number;
+  proxy_upload_rate?: number;
+  proxy_download_rate?: number;
   upload_rate: number;
   download_rate: number;
 }
@@ -235,6 +238,7 @@ export interface Traffic {
   anchor_expired: boolean;
 }
 export interface TrafficFilter {
+  proxy_only?: string;
   since?: string;
   until?: string;
   target?: string;
@@ -413,4 +417,23 @@ export interface OutboundHealth {
   host?: Json;
   protocols?: Json;
   progress?: Json;
+}
+
+export interface DNSRuntimeStatus {
+  fake_ip_domains?: number;
+  fake_ip_ownership_available?: boolean;
+  fake_ip_pools?: {
+    prefix: string;
+    used: number;
+    capacity: number;
+    warning?: boolean;
+    error?: string;
+    persistent?: boolean;
+  }[];
+  retired_pool_status?: { prefix: string; used: number; capacity: number }[];
+  retired_fake_ip_pools?: string[];
+  history_entries?: number;
+  history_limit?: number;
+  cache_entries?: number;
+  cache_limit?: number;
 }

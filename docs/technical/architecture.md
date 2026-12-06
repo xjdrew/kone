@@ -241,3 +241,9 @@ Web 与助手通过 `HealthData` / `HealthAction` 传递结构化状态，管理
 | KONE DNS 服务 / 上游 DNS 服务器 | 面向客户端提供 Fake-IP 策略的服务 / 真实解析使用的系统或显式 DNS 服务器 |
 | 系统 DNS 引导 / 解析范围 | 让系统默认查询 KONE 的平台设置 / 某个域名或接口应使用的解析器；两者都不等于业务捕获路由 |
 | 真实出口接口 / 上游代理服务器 / 目标服务 | 承载 KONE 出站的物理接口 / 执行代理协议的远端 / 实际应用服务 |
+
+### 顶栏状态与连接归并
+
+观察器的每秒桶独立记录代理载荷，`TrafficTotals.proxy_upload_rate/proxy_download_rate/proxy_active` 随 `/state` 经实际捕获源与 helper RPC 返回；直连及直连回退不计入代理速率。浮窗打开后才读取 summary-only `/flows` 与 `/dns/status`，后者只返回 DNS 状态，不向浏览器传输查询记录。`fake_ip_domains` 按两个活动地址族的归属键去重，持久所有者与 TTL 响应记录分开，退役池独立列出。
+
+连接视图使用 `status=ended` 与 `proxy_only=true` 等服务端条件；出口按有效路径匹配，未建立时用尝试/期望路径。停机 helper 对 graphless 查询在保留快照上筛选、按稳定 ID 分页，并保留全局累计；图形查询继续拒绝无法复现的过滤条件。新 DNS 路由与合并 Traffic 兼容旧 URL，不改变代理生命周期。

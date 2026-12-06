@@ -89,6 +89,11 @@ export const api = {
       };
       interfaces: { address: string; interface: string }[];
     }>("/dns/configuration", { signal }),
+  dnsStatus: (signal?: AbortSignal) =>
+    request<{ available: boolean; frozen: boolean; status?: import("../model").DNSRuntimeStatus }>(
+      "/dns/status",
+      { signal },
+    ),
   dns: (signal?: AbortSignal) =>
     request<{ status: Record<string, Json>; queries: import("../model").DNSQuery[] }>("/dns", {
       signal,

@@ -31,6 +31,24 @@ func (source helperCaptureData) TrafficData(query kone.TrafficQuery, options kon
 	return decoded.Traffic, decoded.Sankey, err
 }
 
+func (source helperCaptureData) DNSData() (kone.DNSRuntimeStatus, []kone.DNSQueryEvent, error) {
+	status, queries, err := source.One.DNSData()
+	if err != nil {
+		return status, queries, err
+	}
+	type reply struct {
+		Status  kone.DNSRuntimeStatus
+		Queries []kone.DNSQueryEvent
+	}
+	var wire bytes.Buffer
+	if err = gob.NewEncoder(&wire).Encode(reply{status, queries}); err != nil {
+		return status, queries, err
+	}
+	var decoded reply
+	err = gob.NewDecoder(&wire).Decode(&decoded)
+	return decoded.Status, decoded.Queries, err
+}
+
 func TestCoreCaptureSnapshotsRemainConsistentThroughHTTPAndClear(t *testing.T) {
 	c := testController(t, Options{})
 	token := owner(t, c)
@@ -93,4 +111,26 @@ func TestCoreCaptureSnapshotsRemainConsistentThroughHTTPAndClear(t *testing.T) {
 	var unavailable map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(stateResponse.Body.Bytes(), &unavailable))
 	require.NotContains(t, unavailable, "totals", "unavailable helper counters must not be reported as zeros")
+}
+
+func TestRuntimeDNSStatusRemainsSeparateFromQueryPayloadAndUnavailableCounters(t *testing.T) {
+	c := testController(t, Options{})
+	token := owner(t, c)
+	response := request(t, c, token, "GET", "/api/v1/dns/status", nil)
+	require.Equal(t, 200, response.Code)
+	require.Contains(t, response.Body.String(), `"available":false`)
+	cfg := kone.DefaultConfig()
+	cfg.DNS.Servers = []string{"127.0.0.1:9"}
+	one, err := kone.FromConfig(cfg)
+	require.NoError(t, err)
+	defer one.Close()
+	c.dataSource = helperCaptureData{one}
+	response = request(t, c, token, "GET", "/api/v1/dns/status", nil)
+	require.Equal(t, 200, response.Code)
+	require.Contains(t, response.Body.String(), `"fake_ip_domains":0`)
+	require.Contains(t, response.Body.String(), `"fake_ip_ownership_available":true`, "zero ownership must remain distinguishable from unavailable after helper gob decoding")
+	require.NotContains(t, response.Body.String(), `"queries"`)
+	c.dataSource = unavailableCaptureData{}
+	response = request(t, c, token, "GET", "/api/v1/dns/status", nil)
+	require.Equal(t, 503, response.Code)
 }

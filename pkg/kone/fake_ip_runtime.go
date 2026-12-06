@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // WithFakeIPDirectory is an embedding/test override. Managed clients cannot
@@ -165,6 +166,8 @@ func (table *DnsTable) ownershipStatus() FakeIPPoolStatus {
 // published durably, even if a user disables the new option or opens an older
 // profile. A non-overlapping legacy pool remains usable.
 func (one *One) verifyVolatileFakeIPPools() error {
+	one.reloadMu.Lock()
+	defer one.reloadMu.Unlock()
 	directory := one.fakeIPDirectory
 	var err error
 	if directory == "" {
@@ -208,4 +211,70 @@ func (one *One) verifyVolatileFakeIPPools() error {
 	one.fakeIPLedger = ledger
 	retain = true
 	return nil
+}
+
+// Count retained domain ownership across both families without allocating a
+// second set of names. Address counts remain available per active/retired pool.
+func (one *One) fakeIPOwnershipSummary() (*int, []FakeIPPoolStatus) {
+	one.reloadMu.Lock()
+	defer one.reloadMu.Unlock()
+	first, second := one.dnsTable, one.dnsTable6
+	if first == nil {
+		first, second = second, nil
+	}
+	if first == nil {
+		return nil, nil
+	}
+	first.recordsLock.Lock()
+	if second != nil {
+		second.recordsLock.Lock()
+	}
+	count := len(first.records)
+	if first.ledger != nil {
+		count = len(first.owners)
+	}
+	hasFirst := func(domain string) bool {
+		if first.ledger != nil {
+			_, ok := first.owners[domain]
+			return ok
+		}
+		_, ok := first.records[domain]
+		return ok
+	}
+	if second != nil {
+		if second.ledger != nil {
+			for domain := range second.owners {
+				if !hasFirst(domain) {
+					count++
+				}
+			}
+		} else {
+			for domain := range second.records {
+				if !hasFirst(domain) {
+					count++
+				}
+			}
+		}
+		second.recordsLock.Unlock()
+	}
+	first.recordsLock.Unlock()
+	retired := []FakeIPPoolStatus{}
+	if ledger := one.fakeIPLedger; ledger != nil {
+		ledger.mu.Lock()
+		for raw, pool := range ledger.pools {
+			if raw == first.ipNet.String() || second != nil && raw == second.ipNet.String() {
+				continue
+			}
+			used, occupied := len(pool.owners), 0
+			for _, allocated := range pool.allocator.flags {
+				if allocated {
+					occupied++
+				}
+			}
+			retired = append(retired, FakeIPPoolStatus{Prefix: raw, Persistent: true, Used: used, Capacity: pool.allocator.Capacity() - (occupied - used)})
+		}
+		ledger.mu.Unlock()
+	}
+	slices.SortFunc(retired, func(a, b FakeIPPoolStatus) int { return strings.Compare(a.Prefix, b.Prefix) })
+	return &count, retired
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import ui from "../components/ui.module.css";
 
 export function TargetOutbound({
   target,
+  children,
   config,
   busy,
   disabled,
@@ -19,6 +21,7 @@ export function TargetOutbound({
   onSelect,
 }: {
   target: string;
+  children: ReactNode;
   config: Config;
   busy: boolean;
   disabled: boolean;
@@ -46,8 +49,12 @@ export function TargetOutbound({
   return (
     <Dropdown.Root open={open} onOpenChange={onOpenChange}>
       <Dropdown.Trigger asChild>
-        <Button disabled={busy || disabled} aria-label={t("health.chooseOutbound")}>
-          {t("health.chooseOutbound")} <span aria-hidden="true">▾</span>
+        <Button
+          tone="quiet"
+          disabled={busy || disabled}
+          aria-label={t("health.changeOutbound", { target })}
+        >
+          {children} <span aria-hidden="true">▾</span>
         </Button>
       </Dropdown.Trigger>
       <Dropdown.Portal>

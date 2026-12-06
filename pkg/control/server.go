@@ -187,6 +187,7 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 			}
 			if state.DataState != "running" {
 				totals.UploadRate, totals.DownloadRate = 0, 0
+				totals.ProxyUploadRate, totals.ProxyDownloadRate = 0, 0
 			}
 			if available {
 				value["totals"] = totals
@@ -397,6 +398,21 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		c.connectionHealthRoute(w, r)
 	case path == "smart" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
 		c.smartRoute(w, r)
+	case path == "dns/status" && r.Method == http.MethodGet:
+		c.mu.Lock()
+		source, frozen := c.dataSource, c.state != "running"
+		c.mu.Unlock()
+		if source == nil {
+			writeJSON(w, 200, map[string]any{"available": false, "frozen": frozen})
+			return
+		}
+		status, _, err := source.DNSData()
+		if err != nil {
+			apiError(w, 503, "data_unavailable", "DNS status is unavailable")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"available": true, "frozen": frozen, "status": status})
+
 	case path == "dns" && r.Method == http.MethodGet:
 		c.mu.Lock()
 		source := c.dataSource
@@ -583,7 +599,7 @@ func trafficQuery(r *http.Request) kone.TrafficQuery {
 	}
 	since, _ := time.Parse(time.RFC3339Nano, q.Get("since"))
 	until, _ := time.Parse(time.RFC3339Nano, q.Get("until"))
-	return kone.TrafficQuery{Protocol: q.Get("protocol"), Status: q.Get("status"), Outbound: q.Get("outbound"), RuleID: q.Get("rule_id"), Inbound: q.Get("inbound"), Target: q.Get("target"), Source: q.Get("source"), Cursor: q.Get("cursor"), Anchor: q.Get("anchor"), Since: since, Until: until, Limit: limit, PathIDs: strings.FieldsFunc(q.Get("path_ids"), func(r rune) bool { return r == ',' }), FlowIDs: strings.FieldsFunc(q.Get("flow_ids"), func(r rune) bool { return r == ',' })}
+	return kone.TrafficQuery{ProxyOnly: q.Get("proxy_only") == "true", Protocol: q.Get("protocol"), Status: q.Get("status"), Outbound: q.Get("outbound"), RuleID: q.Get("rule_id"), Inbound: q.Get("inbound"), Target: q.Get("target"), Source: q.Get("source"), Cursor: q.Get("cursor"), Anchor: q.Get("anchor"), Since: since, Until: until, Limit: limit, PathIDs: strings.FieldsFunc(q.Get("path_ids"), func(r rune) bool { return r == ',' }), FlowIDs: strings.FieldsFunc(q.Get("flow_ids"), func(r rune) bool { return r == ',' })}
 }
 
 func (c *Controller) Serve(ctx context.Context, address string, ready func(string)) error {

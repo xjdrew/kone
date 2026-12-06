@@ -70,15 +70,29 @@ export function useTargetActions(target: string, protocol?: string): Action[] {
     },
   ];
 }
-export function TrafficView() {
+export function TrafficView({ dns = false }: { dns?: boolean }) {
   const { t } = useTranslation();
-  const search = useSearch({ from: "/traffic" });
+  const search = {
+    target: "",
+    anchor: "",
+    path_ids: "",
+    flow_ids: "",
+    window_start: undefined as string | undefined,
+    window_end: undefined as string | undefined,
+    ...useSearch({ strict: false }),
+    view: dns ? "dns" : "connections",
+  };
   const navigate = useNavigate();
-  const [target, setTarget] = useWorkspaceState("traffic.target", search.target);
+  const [target, setTarget] = useWorkspaceState(
+    dns ? "dns.target" : "traffic.target",
+    search.target,
+  );
   const filterTarget = useDeferredValue(target);
   const [protocol, setProtocol] = useWorkspaceState("traffic.protocol", "");
   const [status, setStatus] = useWorkspaceState("traffic.status", "");
-  const [outbound, setOutbound] = useWorkspaceState("traffic.outbound", "");
+  const [outbound, setOutbound] = useWorkspaceState("traffic.outbound", "__proxy");
+  const [ended, setEnded] = useWorkspaceState("traffic.ended", false);
+  const [grouped, setGrouped] = useWorkspaceState("connections.grouped", false);
   const [frozen, setFrozen] = useWorkspaceState<Traffic | null>("traffic.frozen", null);
   const [liveEnabled, setLiveEnabled] = useWorkspaceState("traffic.live", true);
   const [selected, setSelected] = useWorkspaceState<Flow | null>("traffic.selected", null);
@@ -91,22 +105,29 @@ export function TrafficView() {
     // oxlint-disable-next-line react/set-state-in-effect
     setTarget(search.target);
   }, [search.target, setTarget]);
-  const filter: TrafficFilter =
-    search.view === "overview"
-      ? { status: context.state.data_state === "running" ? "active-proxy" : undefined, limit: "20" }
-      : {
-          target: filterTarget || undefined,
-          protocol: protocol || undefined,
-          status: status || undefined,
-          outbound: outbound || undefined,
-          rule_id: rule || undefined,
-          since: search.window_start || (since ? new Date(since).toISOString() : undefined),
-          until: search.window_end || (until ? new Date(until).toISOString() : undefined),
-          anchor: search.anchor || undefined,
-          path_ids: search.path_ids || undefined,
-          flow_ids: search.flow_ids || undefined,
-          limit: "200",
-        };
+  const evidence = !!(
+    search.anchor ||
+    search.flow_ids ||
+    search.path_ids ||
+    search.window_start ||
+    search.window_end
+  );
+  const filter: TrafficFilter = {
+    target: filterTarget || undefined,
+    protocol: protocol || undefined,
+    status:
+      status ||
+      (evidence ? undefined : ended ? "ended" : outbound === "__proxy" ? "active-proxy" : "active"),
+    proxy_only: outbound === "__proxy" && !evidence ? "true" : undefined,
+    outbound: outbound && outbound !== "__proxy" ? outbound : undefined,
+    rule_id: rule || undefined,
+    since: search.window_start || (since ? new Date(since).toISOString() : undefined),
+    until: search.window_end || (until ? new Date(until).toISOString() : undefined),
+    anchor: search.anchor || undefined,
+    path_ids: search.path_ids || undefined,
+    flow_ids: search.flow_ids || undefined,
+    limit: "200",
+  };
   const result = useQuery({
     queryKey: ["traffic", filter],
     queryFn: ({ signal }) => api.flows(filter, signal),
@@ -123,6 +144,7 @@ export function TrafficView() {
   function live() {
     setLiveEnabled(true);
     changeFilter();
+    if (dns) return;
     void navigate({
       to: "/traffic",
       search: {
@@ -145,47 +167,19 @@ export function TrafficView() {
         value={target}
         onChange={(event) => {
           setTarget(event.target.value);
-          void navigate({
-            to: "/traffic",
-            search: { ...search, target: event.target.value },
-            replace: true,
-          });
+          if (dns)
+            void navigate({ to: "/dns", search: { target: event.target.value }, replace: true });
+          else
+            void navigate({
+              to: "/traffic",
+              search: { ...search, target: event.target.value },
+              replace: true,
+            });
           changeFilter();
         }}
       />
       {search.view !== "dns" && (
         <>
-          <select
-            aria-label={t("common.protocol")}
-            value={protocol}
-            onChange={(event) => {
-              setProtocol(event.target.value);
-              changeFilter();
-            }}
-          >
-            <option value="">
-              {t("common.protocol")}: {t("common.all")}
-            </option>
-            <option value="tcp">TCP</option>
-            <option value="udp">UDP</option>
-          </select>
-          <select
-            aria-label={t("common.status")}
-            value={status}
-            onChange={(event) => {
-              setStatus(event.target.value);
-              changeFilter();
-            }}
-          >
-            <option value="">
-              {t("common.status")}: {t("common.all")}
-            </option>
-            {["active", "active-proxy", "closed", "failed", "rejected", "canceled"].map((value) => (
-              <option key={value} value={value}>
-                {t(`traffic.${value}`)}
-              </option>
-            ))}
-          </select>
           <select
             aria-label={t("common.outbound")}
             value={outbound}
@@ -197,6 +191,7 @@ export function TrafficView() {
             <option value="">
               {t("common.outbound")}: {t("common.all")}
             </option>
+            <option value="__proxy">{t("traffic.proxyOnly")}</option>
             {[
               "direct",
               "reject",
@@ -213,6 +208,43 @@ export function TrafficView() {
         <details className="filterDetails">
           <summary>{t("common.filters")}</summary>
           <div className="toolbar">
+            {" "}
+            <select
+              aria-label={t("common.protocol")}
+              value={protocol}
+              onChange={(event) => {
+                setProtocol(event.target.value);
+                changeFilter();
+              }}
+            >
+              <option value="">
+                {t("common.protocol")}: {t("common.all")}
+              </option>
+              <option value="tcp">TCP</option>
+              <option value="udp">UDP</option>
+            </select>
+            <select
+              aria-label={t("common.status")}
+              value={status}
+              onChange={(event) => {
+                const next = event.target.value;
+                setStatus(next);
+                if (next) setEnded(!["active", "active-proxy", "connecting"].includes(next));
+                changeFilter();
+              }}
+            >
+              <option value="">
+                {t("common.status")}: {t(ended ? "traffic.ended" : "traffic.active")}
+              </option>
+              {["active", "active-proxy", "closed", "failed", "rejected", "canceled"].map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {t(`traffic.${value}`)}
+                  </option>
+                ),
+              )}
+            </select>
+            <Toggle checked={grouped} label={t("traffic.group")} onChange={setGrouped} />
             <select
               aria-label={t("traffic.rule")}
               value={rule}
@@ -255,14 +287,27 @@ export function TrafficView() {
           </div>
         </details>
       )}
-      {(target || protocol || status || outbound || rule || since || until || search.anchor) && (
+      {evidence && !dns && <span className="muted">{t("traffic.evidenceSelection")}</span>}
+      {(target ||
+        (!dns &&
+          (protocol ||
+            status ||
+            outbound !== "__proxy" ||
+            rule ||
+            since ||
+            until ||
+            evidence))) && (
         <Button
           tone="quiet"
           onClick={() => {
             setTarget("");
+            if (dns) {
+              void navigate({ to: "/dns", search: { target: "" }, replace: true });
+              return;
+            }
             setProtocol("");
             setStatus("");
-            setOutbound("");
+            setOutbound("__proxy");
             setRule("");
             setSince("");
             setUntil("");
@@ -278,17 +323,22 @@ export function TrafficView() {
     <section className="view">
       <header className="viewHeader">
         <div>
-          <h1>
-            {t(
-              search.view === "overview"
-                ? "health.overviewTitle"
-                : search.view === "dns"
-                  ? "dns.title"
-                  : "nav.connections",
-            )}
-          </h1>
+          <h1>{t(dns ? "dns.title" : "nav.connections")}</h1>
         </div>
         <div className="actions">
+          {!dns && (
+            <Button
+              aria-pressed={ended}
+              onClick={() => {
+                setEnded(!ended);
+                setStatus("");
+                live();
+              }}
+            >
+              {t("traffic.showEnded")}
+            </Button>
+          )}
+
           <Button
             role="switch"
             aria-checked={liveActive}
@@ -309,20 +359,7 @@ export function TrafficView() {
           {!!(result.error || context.connectionError) && <Status value="stale" />}
         </div>
       </header>
-      <nav className="viewTabs">
-        {["overview", "connections", "dns"].map((view) => (
-          <Link
-            key={view}
-            to="/traffic"
-            search={{ ...search, view, target }}
-            onClick={() => setFrozen(null)}
-            aria-current={search.view === view ? "page" : undefined}
-          >
-            {t(`nav.${view}`)}
-          </Link>
-        ))}
-      </nav>
-      {search.view !== "overview" && filters}
+      {filters}
       {search.view === "dns" ? (
         <DNSView target={filterTarget} live={liveActive} onPause={() => setLiveEnabled(false)} />
       ) : (
@@ -343,42 +380,11 @@ export function TrafficView() {
             <div className="primaryPane">
               {!data ? (
                 <div className="loading">{t("common.loading")}</div>
-              ) : search.view === "overview" ? (
-                <Overview
-                  data={data}
-                  live={liveActive}
-                  stale={!!result.error || !!context.connectionError}
-                  onSelect={(flow) => {
-                    setSelected(flow);
-                  }}
-                  onViewAll={() => {
-                    setStatus("active-proxy");
-                    setProtocol("");
-                    setOutbound("");
-                    setTarget("");
-                    setRule("");
-                    setSince("");
-                    setUntil("");
-                    setFrozen(null);
-                    void navigate({
-                      to: "/traffic",
-                      search: {
-                        ...search,
-                        view: "connections",
-                        target: "",
-                        anchor: "",
-                        path_ids: "",
-                        flow_ids: "",
-                        window_start: undefined,
-                        window_end: undefined,
-                      },
-                    });
-                  }}
-                />
               ) : (
                 <Connections
                   key={JSON.stringify(filter)}
                   data={data}
+                  grouped={grouped}
                   onFreeze={() => {
                     setLiveEnabled(false);
                     setFrozen(data);
@@ -388,6 +394,7 @@ export function TrafficView() {
                   selected={selected?.id}
                 />
               )}
+              <ConnectionHealth live={liveActive} />
             </div>
             {selected && <FlowInspector flow={selected} onClose={() => setSelected(null)} />}
           </div>
@@ -396,153 +403,22 @@ export function TrafficView() {
     </section>
   );
 }
-function Overview({
-  data,
-  live,
-  stale,
-  onSelect,
-  onViewAll,
-}: {
-  data: Traffic;
-  live: boolean;
-  stale: boolean;
-  onSelect: (flow: Flow) => void;
-  onViewAll: () => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const { state, connectionError } = useConsole();
-  const records = data.records.filter(
-    (flow) =>
-      flow.status === "active" &&
-      flow.effective_outbound &&
-      !["direct", "reject"].includes(flow.effective_outbound),
-  );
-  const running = state.data_state === "running";
-  const cumulative = data.outbounds ?? [];
-  const missing = running && data.proxy_active !== undefined && data.proxy_active > data.total;
-  return (
-    <>
-      <div
-        className={styles.cumulative}
-        aria-label={t("traffic.cumulative")}
-        title={
-          data.started_at
-            ? t("traffic.sinceEnabled", {
-                time: new Date(data.started_at).toLocaleString(i18n.language),
-              })
-            : t("traffic.cumulative")
-        }
-      >
-        <span>
-          <strong>KONE</strong>{" "}
-          <span className="mono">
-            ↑ {formatBytes(data.totals.upload)} ↓ {formatBytes(data.totals.download)}
-          </span>
-        </span>
-        {cumulative.map((entry) => (
-          <span key={entry.other ? "other:" : `outbound:${entry.name}`}>
-            {entry.other ? t("traffic.otherOutbounds") : <OutboundName name={entry.name} />}{" "}
-            <span className="mono">
-              ↑ {formatBytes(entry.upload)} ↓ {formatBytes(entry.download)}
-            </span>
-          </span>
-        ))}
-        {!cumulative.length && data.totals.bytes > 0 && (
-          <span className="muted">{t("traffic.outboundsUnavailable")}</span>
-        )}
-      </div>
-      <section className={styles.liveConnections} aria-label={t("traffic.liveConnections")}>
-        <header className={styles.liveHeading}>
-          <h2>
-            {t("traffic.liveConnections")}{" "}
-            <span className="muted">
-              {running && !connectionError && !stale
-                ? formatNumber(data.proxy_active ?? data.total)
-                : running
-                  ? "—"
-                  : "0"}
-            </span>
-          </h2>
-          <Button tone="quiet" onClick={onViewAll}>
-            {t("traffic.viewAllConnections")}
-          </Button>
-        </header>
-        <div className={styles.liveTable}>
-          <table className="dataTable">
-            <thead>
-              <tr>
-                {[
-                  "common.target",
-                  "traffic.sourceProcess",
-                  "common.protocol",
-                  "traffic.actual",
-                  "traffic.transferred",
-                ].map((key) => (
-                  <th key={key}>{t(key)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {running &&
-                records.map((flow) => (
-                  <tr key={flow.id}>
-                    <td>
-                      <button className="textButton mono" onClick={() => onSelect(flow)}>
-                        {flow.target || flow.destination}
-                      </button>
-                    </td>
-                    <td>
-                      <span>
-                        {flow.process_name || <span className="mono">{flow.source}</span>}
-                      </span>
-                      {flow.process_name && <small className="mono muted">{flow.source}</small>}
-                    </td>
-                    <td className="mono">{flow.protocol.toUpperCase()}</td>
-                    <td>
-                      <OutboundName name={flow.effective_outbound} />
-                    </td>
-                    <td className="numeric mono">
-                      ↑ {formatBytes(flow.upload)} ↓ {formatBytes(flow.download)}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-        {(!running || !records.length) && (
-          <p className={styles.liveEmpty}>
-            {t(
-              !running
-                ? "traffic.livePaused"
-                : missing
-                  ? "traffic.liveDetailsUnavailable"
-                  : "traffic.noLiveProxy",
-            )}
-          </p>
-        )}
-        {missing && records.length > 0 && (
-          <p className={styles.liveEmpty}>{t("traffic.liveTruncated")}</p>
-        )}
-      </section>
-      <ConnectionHealth live={live} />
-    </>
-  );
-}
 function Connections({
   data,
+  grouped,
   filter,
   onSelect,
   selected,
   onFreeze,
 }: {
   data: Traffic;
+  grouped: boolean;
   filter: TrafficFilter;
   onSelect: (flow: Flow) => void;
   selected?: string;
   onFreeze: () => void;
 }) {
   const { t } = useTranslation();
-  const [grouped, setGrouped] = useWorkspaceState("connections.grouped", false);
   const [expanded, setExpanded] = useWorkspaceState<Set<string>>("connections.expanded", new Set());
   const [paging, setPaging] = useWorkspaceState("connections.paging", { anchor: "", page: 0 });
   const page = paging.anchor === data.anchor ? paging.page : 0;
@@ -585,122 +461,132 @@ function Connections({
   }
   return (
     <>
-      <div className="toolbar">
-        <Toggle
-          checked={grouped}
-          onChange={(value) => {
-            setGrouped(value);
-            setPage(0);
-          }}
-          label={t("traffic.group")}
-        />
-        <span className="spacer" />
-        <small className="muted">{t("traffic.loadedOnly")}</small>
-      </div>
       <ErrorNotice error={error} />
-      <table className="dataTable">
-        <thead>
-          <tr>
-            <th>{t("common.target")}</th>
-            <th>{t("common.protocol")}</th>
-            <th>{t("traffic.rule")}</th>
-            <th>{t("traffic.actual")}</th>
-            <th>{t("common.status")}</th>
-            <th className="numeric">↑ / ↓</th>
-            <th>{t("common.actions")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {grouped
-            ? groups.slice(page * 50, (page + 1) * 50).map((group) => (
-                <Fragment key={group.key}>
-                  <tr className={styles.group}>
-                    <td>
-                      <button
-                        className="textButton mono"
-                        aria-expanded={expanded.has(group.key)}
-                        onClick={() =>
-                          setExpanded((previous) => {
-                            return previous.has(group.key)
-                              ? new Set<string>()
-                              : new Set([group.key]);
-                          })
-                        }
-                      >
-                        {expanded.has(group.key) ? "−" : "+"} {group.target}
-                      </button>
-                    </td>
-                    <td colSpan={3}>
-                      {group.flows.length} {t("common.connections")}
-                    </td>
-                    <td>
-                      {group.active} {t("traffic.active")} / {group.failed} {t("traffic.failed")}
-                    </td>
-                    <td className="numeric">
-                      {formatBytes(group.upload)} / {formatBytes(group.download)}
-                    </td>
-                    <td aria-label={t("common.actions")} />
-                  </tr>
-                  {expanded.has(group.key) &&
-                    group.flows
-                      .slice(0, 50)
-                      .map((flow) => (
-                        <FlowRow
-                          key={flow.id}
-                          flow={flow}
-                          onSelect={onSelect}
-                          selected={selected === flow.id}
-                        />
-                      ))}
-                  {expanded.has(group.key) && group.flows.length > 50 && (
-                    <tr>
-                      <td colSpan={7}>
-                        <span className="muted">
-                          {t("traffic.groupLimit", { count: group.flows.length })}
-                        </span>
+      <div className={styles.liveTable}>
+        <table className="dataTable">
+          <thead>
+            <tr>
+              <th>{t("common.target")}</th>
+              <th>{t("traffic.sourceProcess")}</th>
+              <th>{t("common.protocol")}</th>
+              <th>{t("traffic.rule")}</th>
+              <th>{t("traffic.actual")}</th>
+              <th>{t("common.status")}</th>
+              <th className="numeric">↑ / ↓</th>
+              <th>{t("common.time")}</th>
+              <th>{t("common.actions")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {grouped
+              ? groups.slice(page * 50, (page + 1) * 50).map((group) => (
+                  <Fragment key={group.key}>
+                    <tr className={styles.group}>
+                      <td>
+                        <button
+                          className="textButton mono"
+                          aria-expanded={expanded.has(group.key)}
+                          onClick={() =>
+                            setExpanded((previous) => {
+                              return previous.has(group.key)
+                                ? new Set<string>()
+                                : new Set([group.key]);
+                            })
+                          }
+                        >
+                          {expanded.has(group.key) ? "−" : "+"} {group.target}
+                        </button>
                       </td>
+                      <td colSpan={4}>
+                        {group.flows.length} {t("common.connections")}
+                      </td>
+                      <td>
+                        {group.active} {t("traffic.active")} / {group.failed} {t("traffic.failed")}
+                      </td>
+                      <td className="numeric">
+                        {formatBytes(group.upload)} / {formatBytes(group.download)}
+                      </td>
+                      <td aria-label={t("common.time")} />
+                      <td aria-label={t("common.actions")} />
                     </tr>
-                  )}
-                </Fragment>
-              ))
-            : records
-                .slice(page * 50, (page + 1) * 50)
-                .map((flow) => (
-                  <FlowRow
-                    key={flow.id}
-                    flow={flow}
-                    onSelect={onSelect}
-                    selected={selected === flow.id}
-                  />
-                ))}
-        </tbody>
-      </table>
-      {!records.length && <Empty title={t("common.empty")} description={t("common.noMatches")} />}
-      <div className="tableFoot">
-        <span>
-          {formatNumber(count)} {t(grouped ? "common.target" : "common.connections")}
-        </span>
-        <Button disabled={page === 0} onClick={() => setPage(page - 1)}>
-          {t("common.previous")}
-        </Button>
-        <span>
-          {page + 1} / {Math.max(1, Math.ceil(count / 50))}
-        </span>
-        <Button disabled={(page + 1) * 50 >= count} onClick={() => setPage(page + 1)}>
-          {t("common.next")}
-        </Button>
-        {cursor && (
-          <Button
-            onClick={() => {
-              void more();
-            }}
-            disabled={busy}
-          >
-            {t("traffic.loadMore")}
-          </Button>
-        )}
-        {data.truncated && <span>{t("common.truncated")}</span>}
+                    {expanded.has(group.key) &&
+                      group.flows
+                        .slice(0, 50)
+                        .map((flow) => (
+                          <FlowRow
+                            key={flow.id}
+                            flow={flow}
+                            onSelect={onSelect}
+                            selected={selected === flow.id}
+                          />
+                        ))}
+                    {expanded.has(group.key) && group.flows.length > 50 && (
+                      <tr>
+                        <td colSpan={9}>
+                          <span className="muted">
+                            {t("traffic.groupLimit", { count: group.flows.length })}
+                          </span>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))
+              : records
+                  .slice(page * 50, (page + 1) * 50)
+                  .map((flow) => (
+                    <FlowRow
+                      key={flow.id}
+                      flow={flow}
+                      onSelect={onSelect}
+                      selected={selected === flow.id}
+                    />
+                  ))}
+          </tbody>
+        </table>
       </div>
+      {!records.length && (
+        <p className={styles.connectionEmpty}>
+          {t(
+            data.frozen && filter.status?.startsWith("active")
+              ? "traffic.livePaused"
+              : "common.noMatches",
+          )}
+        </p>
+      )}
+      {(records.length > 0 || cursor || data.truncated) && (
+        <div className="tableFoot">
+          <span>
+            {t("traffic.loadedCount", {
+              loaded: formatNumber(records.length),
+              total: formatNumber(data.total),
+            })}
+          </span>
+          {count > 50 && (
+            <>
+              <Button disabled={page === 0} onClick={() => setPage(page - 1)}>
+                {t("common.previous")}
+              </Button>
+              <span>
+                {page + 1} / {Math.max(1, Math.ceil(count / 50))}
+              </span>
+              <Button disabled={(page + 1) * 50 >= count} onClick={() => setPage(page + 1)}>
+                {t("common.next")}
+              </Button>
+            </>
+          )}
+          {cursor && (
+            <Button
+              onClick={() => {
+                void more();
+              }}
+              disabled={busy}
+            >
+              {t("traffic.loadMore")}
+            </Button>
+          )}
+          {data.truncated && <span>{t("common.truncated")}</span>}
+        </div>
+      )}
     </>
   );
 }
@@ -713,14 +599,19 @@ function FlowRow({
   onSelect: (flow: Flow) => void;
   selected: boolean;
 }) {
+  const { i18n } = useTranslation();
   const actions = useTargetActions(flowTarget(flow), flow.protocol);
   return (
     <ContextActions actions={actions}>
       <tr data-selected={selected}>
         <td className="targetCell mono">
           <button className="textButton" onClick={() => onSelect(flow)}>
-            {flow.domain || flow.target || flow.destination}
+            {flow.target || flow.destination}
           </button>
+        </td>
+        <td>
+          {flow.process_name || <span className="mono">{flow.source}</span>}
+          {flow.process_name && <small className="mono muted">{flow.source}</small>}
         </td>
         <td className="mono muted">{flow.protocol.toUpperCase()}</td>
         <td>{flow.rule_name || "—"}</td>
@@ -733,6 +624,9 @@ function FlowRow({
         <td className="numeric nowrap">
           {formatBytes(flow.upload)} / {formatBytes(flow.download)}
         </td>
+        <td className="mono nowrap" title={timestamp(flow.ended_at || flow.started_at)}>
+          {new Date(flow.ended_at || flow.started_at).toLocaleTimeString(i18n.language)}
+        </td>
         <td>
           <ActionMenu actions={actions} />
         </td>
@@ -744,7 +638,7 @@ function FlowInspector({ flow, onClose }: { flow: Flow; onClose: () => void }) {
   const { t } = useTranslation();
   const actions = useTargetActions(flowTarget(flow), flow.protocol);
   const context = useConsole();
-  const search = useSearch({ from: "/traffic" });
+
   const matchedRule = context.document?.config.rules.find((rule) => rule.id === flow.rule_id);
   return (
     <aside className="inspector" aria-label={t("common.openDetails")}>
@@ -764,7 +658,7 @@ function FlowInspector({ flow, onClose }: { flow: Flow; onClose: () => void }) {
           {t("traffic.diagnose")}
         </Button>
         {flow.domain && (
-          <Link to="/traffic" search={{ ...search, view: "dns", target: flow.domain }}>
+          <Link to="/dns" search={{ target: flow.domain }}>
             {t("nav.dns")}
           </Link>
         )}
@@ -994,7 +888,7 @@ function DNSDomainRow({
       </ContextActions>
       {expanded && (
         <tr className={styles.dnsExpanded}>
-          <td colSpan={7}>
+          <td colSpan={9}>
             <DNSHistory name={name} history={history} now={now} onSelect={onSelect} />
           </td>
         </tr>

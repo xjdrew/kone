@@ -14,7 +14,7 @@ import { canEnable } from "./readiness";
 import { Tools } from "./views/tools";
 import { RuleComposer } from "./views/policy";
 import { changeLanguage, languages } from "./i18n";
-import { formatBytes, formatNumber } from "./domain";
+import { RuntimeStatus } from "./components/runtime-status";
 import type { Readiness } from "./model";
 
 export function Shell() {
@@ -107,24 +107,28 @@ export function Shell() {
     return () => window.removeEventListener("keydown", key);
   }, [setTool]);
   const actions = [
-    ...["overview", "connections", "dns"].map((view) => ({
-      id: view,
-      label: t(`nav.${view}`),
-      run: () => {
+    {
+      id: "traffic",
+      label: t("nav.traffic"),
+      run: () =>
         void navigate({
           to: "/traffic",
           search: {
-            view,
+            view: "overview",
             target: "",
             anchor: "",
-            flow_ids: "",
             path_ids: "",
+            flow_ids: "",
             window_start: undefined,
             window_end: undefined,
           },
-        });
-      },
-    })),
+        }),
+    },
+    {
+      id: "dns",
+      label: t("nav.dns"),
+      run: () => void navigate({ to: "/dns", search: { target: "" } }),
+    },
     ...["rules", "outbounds"].map((view) => ({
       id: view,
       label: t(`nav.${view}`),
@@ -228,6 +232,13 @@ export function Shell() {
           >
             {t("nav.outbounds")}
           </Link>
+          <Link
+            to="/dns"
+            search={{ target: "" }}
+            aria-current={location.pathname === "/dns" ? "page" : undefined}
+          >
+            {t("nav.dns")}
+          </Link>
         </nav>
         <div className="hostIdentity">
           <span className="mono">{state.host}</span>
@@ -275,22 +286,7 @@ export function Shell() {
               {t("common.applySaved")}
             </Button>
           )}
-          {running && (
-            <span className="rates mono" aria-label={t("traffic.rates")}>
-              <span>
-                ↑ {formatBytes(connectionError ? undefined : state.totals?.upload_rate, true)}
-              </span>
-              <span>
-                ↓ {formatBytes(connectionError ? undefined : state.totals?.download_rate, true)}
-              </span>
-              <span className="activeCount">
-                {t("traffic.active")}{" "}
-                {connectionError || state.totals?.active === undefined
-                  ? "—"
-                  : formatNumber(state.totals.active)}
-              </span>
-            </span>
-          )}
+          <RuntimeStatus />
           <Status value={connectionError ? "unknown" : state.data_state} />
           <Button
             role="switch"

@@ -357,35 +357,30 @@ func (e *RemoteEngine) ReloadVersion(cfg *kone.KoneConfig, version uint64) error
 }
 
 func simpleArchiveQuery(query kone.TrafficQuery) bool {
-	return query.Protocol == "" && query.Status == "" && query.Outbound == "" && query.RuleID == "" && query.Inbound == "" && query.Target == "" && query.Source == "" && query.Cursor == "" && query.Anchor == "" && len(query.PathIDs) == 0 && len(query.FlowIDs) == 0 && query.Since.IsZero() && query.Until.IsZero()
+	return !query.ProxyOnly && query.Protocol == "" && query.Status == "" && query.Outbound == "" && query.RuleID == "" && query.Inbound == "" && query.Target == "" && query.Source == "" && query.Cursor == "" && query.Anchor == "" && len(query.PathIDs) == 0 && len(query.FlowIDs) == 0 && query.Since.IsZero() && query.Until.IsZero()
 }
 func (e *RemoteEngine) TrafficData(query kone.TrafficQuery, options kone.SankeyOptions) (kone.TrafficSnapshot, kone.SankeySnapshot, error) {
 	archive, closed := e.cachedArchive()
 	if closed {
-		archiveQuery := query
-		if archiveQuery.Status == "active-proxy" && options.Metric == "none" {
-			archiveQuery.Status = ""
+		if archive != nil && options.Metric == "none" && len(query.PathIDs) == 0 {
+			traffic := cloneDesktopValue(archive.Traffic.Traffic)
+			traffic.Frozen = true
+			return kone.FilterTrafficArchive(traffic, query), kone.SankeySnapshot{}, nil
 		}
-		if archive == nil || !simpleArchiveQuery(archiveQuery) || options.Window > time.Second || options.Metric != "" && options.Metric != "total" && options.Metric != "cumulative" && options.Metric != "none" {
+
+		if archive == nil || !simpleArchiveQuery(query) || options.Window > time.Second || options.Metric != "" && options.Metric != "total" && options.Metric != "cumulative" {
 			return kone.TrafficSnapshot{}, kone.SankeySnapshot{}, errors.New("capture is stopped; this filtered or live snapshot is unavailable")
 		}
 		traffic, graph := archive.Traffic.Traffic, archive.Traffic.Sankey
 		traffic.Records = cloneDesktopValue(traffic.Records)
 		traffic.Outbounds = cloneDesktopValue(traffic.Outbounds)
 		traffic.NextCursor = ""
-		if query.Status == "active-proxy" {
-			traffic.Records = []kone.FlowRecord{}
-			traffic.Total, traffic.ProxyActive = 0, 0
-		}
 		if query.Limit > 0 && query.Limit < len(traffic.Records) {
 			traffic.Records = traffic.Records[:query.Limit]
 			traffic.Truncated = true
 		}
 		traffic.Frozen = true
 		graph.Frozen = true
-		if options.Metric == "none" {
-			return traffic, kone.SankeySnapshot{}, nil
-		}
 		if options.Metric == "cumulative" {
 			graph = archive.Cumulative
 			graph.Frozen = true

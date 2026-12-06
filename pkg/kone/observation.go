@@ -79,36 +79,40 @@ type FlowRecord struct {
 }
 
 type TrafficTotals struct {
-	Started         uint64  `json:"started"`
-	Active          uint64  `json:"active"`
-	Closed          uint64  `json:"closed"`
-	Failed          uint64  `json:"failed"`
-	Rejected        uint64  `json:"rejected"`
-	Canceled        uint64  `json:"canceled"`
-	Upload          uint64  `json:"upload"`
-	Download        uint64  `json:"download"`
-	UploadPackets   uint64  `json:"upload_packets"`
-	DownloadPackets uint64  `json:"download_packets"`
-	Bytes           uint64  `json:"bytes"`
-	UploadRate      float64 `json:"upload_rate"`
-	DownloadRate    float64 `json:"download_rate"`
+	ProxyActive       uint64  `json:"proxy_active"`
+	ProxyUploadRate   float64 `json:"proxy_upload_rate"`
+	ProxyDownloadRate float64 `json:"proxy_download_rate"`
+	Started           uint64  `json:"started"`
+	Active            uint64  `json:"active"`
+	Closed            uint64  `json:"closed"`
+	Failed            uint64  `json:"failed"`
+	Rejected          uint64  `json:"rejected"`
+	Canceled          uint64  `json:"canceled"`
+	Upload            uint64  `json:"upload"`
+	Download          uint64  `json:"download"`
+	UploadPackets     uint64  `json:"upload_packets"`
+	DownloadPackets   uint64  `json:"download_packets"`
+	Bytes             uint64  `json:"bytes"`
+	UploadRate        float64 `json:"upload_rate"`
+	DownloadRate      float64 `json:"download_rate"`
 }
 
 type TrafficQuery struct {
-	Protocol string    `json:"protocol,omitempty"`
-	Status   string    `json:"status,omitempty"`
-	Outbound string    `json:"outbound,omitempty"`
-	RuleID   string    `json:"rule_id,omitempty"`
-	Inbound  string    `json:"inbound,omitempty"`
-	Target   string    `json:"target,omitempty"`
-	Source   string    `json:"source,omitempty"`
-	Cursor   string    `json:"cursor,omitempty"`
-	Anchor   string    `json:"anchor,omitempty"`
-	Since    time.Time `json:"since,omitempty"`
-	Until    time.Time `json:"until,omitempty"`
-	Limit    int       `json:"limit,omitempty"`
-	PathIDs  []string  `json:"path_ids,omitempty"`
-	FlowIDs  []string  `json:"flow_ids,omitempty"`
+	ProxyOnly bool      `json:"proxy_only,omitempty"`
+	Protocol  string    `json:"protocol,omitempty"`
+	Status    string    `json:"status,omitempty"`
+	Outbound  string    `json:"outbound,omitempty"`
+	RuleID    string    `json:"rule_id,omitempty"`
+	Inbound   string    `json:"inbound,omitempty"`
+	Target    string    `json:"target,omitempty"`
+	Source    string    `json:"source,omitempty"`
+	Cursor    string    `json:"cursor,omitempty"`
+	Anchor    string    `json:"anchor,omitempty"`
+	Since     time.Time `json:"since,omitempty"`
+	Until     time.Time `json:"until,omitempty"`
+	Limit     int       `json:"limit,omitempty"`
+	PathIDs   []string  `json:"path_ids,omitempty"`
+	FlowIDs   []string  `json:"flow_ids,omitempty"`
 }
 
 type TrafficSnapshot struct {
@@ -151,6 +155,7 @@ type pathCounts struct {
 }
 
 type trafficBucket struct {
+	proxy     pathCounts
 	second    int64
 	counts    pathCounts
 	paths     map[string]pathCounts
@@ -441,7 +446,11 @@ func (f *ObservedFlow) add(upload, download, uploadPackets, downloadPackets uint
 		o.countPath(f.id, pathID, 0, 0, 1, 0)
 	}
 	f.pathID = pathID
-	o.countPath(f.id, pathID, upload, download, 0, 0)
+	bucket := o.countPath(f.id, pathID, upload, download, 0, 0)
+	if f.proxied {
+		addCounter(&bucket.proxy.Upload, upload)
+		addCounter(&bucket.proxy.Download, download)
+	}
 }
 
 func (f *ObservedFlow) TransferError(err error) {
