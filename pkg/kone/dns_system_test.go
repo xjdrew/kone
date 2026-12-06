@@ -19,7 +19,7 @@ func TestSystemDNSOptInAndPlatformBoundary(t *testing.T) {
 		return
 	}
 	require.False(t, SupportsSystemDNS())
-	require.ErrorContains(t, CheckSystemDNS(context.Background(), DNSConfig{Mode: "host"}), "dns.system")
+	require.ErrorContains(t, CheckSystemDNS(context.Background(), DNSConfig{Mode: "host"}), "Host DNS")
 	cleanup, err = (systemNetwork{}).ConfigureSystemDNS(context.Background(), nil, CoreConfig{}, DNSConfig{Mode: "host"})
 	require.Error(t, err)
 	require.Nil(t, cleanup)

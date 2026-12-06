@@ -74,7 +74,7 @@ func CheckSystemDNS(ctx context.Context, cfg DNSConfig) error {
 		}
 		host, port, _ := net.SplitHostPort(address)
 		if ip, err := netip.ParseAddr(host); err == nil && ip.IsLoopback() && port == strconv.Itoa(int(cfg.ListenPort)) {
-			return errors.New("dns.system cannot use its own loopback DNS listener as an upstream")
+			return errors.New("Host DNS cannot use its own loopback DNS listener as an upstream")
 		}
 	}
 	// This is read-only and deliberately works for the ordinary management user.
