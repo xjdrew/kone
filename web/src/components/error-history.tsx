@@ -1,20 +1,20 @@
 import { createPortal } from "react-dom";
 import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { dismissError, errorSnapshot, subscribeErrors, type ErrorEntry } from "../error-history";
+import { dismissError, errorSnapshot, subscribeErrors, type ClientError } from "../error-history";
 import { Button } from "./ui";
 import { useConsole } from "../context";
-function Message({ entry }: { entry: ErrorEntry }) {
+function Message({ error }: { error: ClientError }) {
   const { t, i18n } = useTranslation();
-  const key = `api.${entry.error.code}`;
+  const key = `api.${error.code}`;
   return (
     <>
-      <strong>{t(i18n.exists(key) ? key : "api.request", entry.error.details.params ?? {})}</strong>
-      {entry.error.uncertain && <p>{t("common.uncertain")}</p>}
-      {(entry.error.details.details || entry.error.details.message) && (
+      <strong>{t(i18n.exists(key) ? key : "api.request", error.details.params ?? {})}</strong>
+      {error.uncertain && <p>{t("common.uncertain")}</p>}
+      {(error.details.details || error.details.message) && (
         <details>
           <summary>{t("status.details")}</summary>
-          <pre>{entry.error.details.details || entry.error.details.message}</pre>
+          <pre>{error.details.details || error.details.message}</pre>
         </details>
       )}
     </>
@@ -23,21 +23,19 @@ function Message({ entry }: { entry: ErrorEntry }) {
 export function ErrorToasts() {
   const { t } = useTranslation();
   const { tool, setTool } = useConsole();
-  const state = useSyncExternalStore(subscribeErrors, errorSnapshot);
-  const active = state.entries.find((e) => e.id === state.active);
-  const activeId = active?.id;
+  const active = useSyncExternalStore(subscribeErrors, errorSnapshot);
   useEffect(() => {
-    if (tool === "status" && activeId !== undefined) dismissError();
-  }, [tool, activeId]);
+    if (tool === "status" && active) dismissError();
+  }, [tool, active]);
   useEffect(() => {
-    if (activeId === undefined) return;
+    if (!active) return;
     const timer = setTimeout(dismissError, 8000);
     return () => clearTimeout(timer);
-  }, [activeId]);
+  }, [active]);
   if (!active) return null;
   return createPortal(
     <aside className="errorToast" role="alert">
-      <Message entry={active} />
+      <Message error={active} />
       <div className="actions">
         <Button
           onClick={() => {

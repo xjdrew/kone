@@ -17,7 +17,7 @@ test("@compat script errors retain navigation and print diagnostic context witho
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
-        ...response.traffic,
+        ...response,
         totals: null,
         records: [{ ...flowFixture(), protocol: null }],
       }),
@@ -62,9 +62,7 @@ test("@compat Traffic recovers from startup unavailability and null empty collec
     const response = trafficFixture();
     return route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(
-        populated ? response.traffic : { ...response.traffic, records: null, total: 0 },
-      ),
+      body: JSON.stringify(populated ? response : { ...response, records: null, total: 0 }),
     });
   });
   await page.goto("/#/traffic?view=overview");
@@ -1256,7 +1254,7 @@ test("@compat unified Traffic retains connection evidence and reveals runtime to
 }) => {
   const data = await fixture(page);
   data.state.state = data.state.data_state = "running";
-  const traffic = trafficFixture().traffic;
+  const traffic = trafficFixture();
   data.state.totals = {
     ...traffic.totals,
     active: 7,

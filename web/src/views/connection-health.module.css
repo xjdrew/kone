@@ -161,4 +161,6 @@
 }
 .ruleFields dd {
   margin: 0;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }

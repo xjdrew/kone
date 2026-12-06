@@ -271,9 +271,15 @@ export function Details({ value }: { value: unknown }) {
     </details>
   );
 }
-export function KeyValues({ entries }: { entries: [string, ReactNode][] }) {
+export function KeyValues({
+  entries,
+  className = styles.keyValues,
+}: {
+  entries: [string, ReactNode][];
+  className?: string;
+}) {
   return (
-    <dl className={styles.keyValues}>
+    <dl className={className}>
       {entries.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>

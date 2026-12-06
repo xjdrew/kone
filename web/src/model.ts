@@ -252,52 +252,6 @@ export interface TrafficFilter {
   path_ids?: string;
   limit?: string;
 }
-export interface SankeyNode {
-  id: string;
-  label: string;
-  kind: string;
-  column: number;
-}
-export interface SankeyLink {
-  id: string;
-  source: string;
-  target: string;
-  value: number;
-  path_ids: string[];
-}
-export interface SankeyPath {
-  id: string;
-  inbound: string;
-  rule_id: string;
-  rule_name: string;
-  effective_outbound: string;
-  target: string;
-  value: number;
-  connections: number;
-  failures: number;
-  other: boolean;
-  filter: Omit<TrafficFilter, "path_ids" | "flow_ids" | "limit"> & {
-    path_ids?: string[];
-    flow_ids?: string[];
-    limit?: number;
-  };
-}
-export interface Sankey {
-  frozen: boolean;
-  timestamp: string;
-  metric: string;
-  total: number;
-  nodes: SankeyNode[];
-  links: SankeyLink[];
-  paths: SankeyPath[];
-  anchor: string;
-  truncated: boolean;
-  anchor_expired: boolean;
-}
-export interface TrafficResponse {
-  traffic: Traffic;
-  sankey: Sankey;
-}
 export interface ReadinessCheck {
   id: string;
   code: string;
@@ -420,6 +374,10 @@ export interface OutboundHealth {
 }
 
 export interface DNSRuntimeStatus {
+  mode: string;
+  listen_address: string;
+  system_active: boolean;
+  system_requested: boolean;
   fake_ip_domains?: number;
   fake_ip_ownership_available?: boolean;
   fake_ip_pools?: {
@@ -429,6 +387,8 @@ export interface DNSRuntimeStatus {
     warning?: boolean;
     error?: string;
     persistent?: boolean;
+    storage_bytes?: number;
+    storage_limit?: number;
   }[];
   retired_pool_status?: { prefix: string; used: number; capacity: number }[];
   retired_fake_ip_pools?: string[];

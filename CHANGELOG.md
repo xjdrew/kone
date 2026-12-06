@@ -16,6 +16,8 @@
 
 ## Changes
 
+- Remove unused Traffic Paths and legacy Smart page code, obsolete translations and duplicate notification-history metadata; reuse shared field rendering and DNS status types without changing runtime behavior.
+
 - Use one green Live toggle for Traffic refresh, show live proxy connections before health, and keep only fully unreachable targets in Needs attention; preserve partial failures in history. Choose outbounds from a menu with read-only match scope, and move Retest into target details.
 
 - CI and its container build use the Go toolchain declared in `go.mod`. Local development supports Go 1.27.0 and recommends Go 1.27.4.

@@ -23,12 +23,6 @@
   margin: 0;
   min-width: 0;
 }
-.dnsRule {
-  display: grid;
-  grid-template-columns: 1fr 1.5fr 1fr auto;
-  gap: 10px;
-  align-items: end;
-}
 .session {
   display: flex;
   gap: 14px;
@@ -56,9 +50,6 @@
 @media (max-width: 760px) {
   .settings {
     padding: 18px 12px;
-  }
-  .dnsRule {
-    grid-template-columns: 1fr;
   }
   .settings:global(+ *) {
     min-width: 0;

@@ -8,7 +8,6 @@ import {
   saveRequest,
   targetHost,
   flowTarget,
-  pathDrill,
 } from "../src/domain";
 import {
   readDiagnosticHistory,
@@ -23,9 +22,8 @@ import {
 } from "../src/target-rule";
 import { ipv6Subnet } from "../src/ipv6-subnet";
 import { diagnosticRequest } from "../src/diagnostic-request";
-import { graphLayout } from "../src/graph-layout";
 import { ApiError, clearSession, request, setSession } from "../src/api/client";
-import { configuration, documentFixture, flowFixture, graphFixture } from "./factories";
+import { configuration, documentFixture, flowFixture } from "./factories";
 import english from "../../pkg/locale/catalog/en.json";
 import chinese from "../../pkg/locale/catalog/zh.json";
 import { canEnable } from "../src/readiness";
@@ -134,45 +132,7 @@ test("target grouping normalizes addresses and retains individual ports and zero
   expect(groups[0].flows[1].protocol).toBe("udp");
   expect(groups[2].flows).toHaveLength(2);
 });
-test("Sankey geometry conserves width across columns and omits zero-byte edges", () => {
-  const graph = graphFixture();
-  graph.links.push({
-    id: "zero",
-    source: "in",
-    target: "rule",
-    value: 0,
-    path_ids: ["failed-path"],
-  });
-  const layout = graphLayout(graph);
-  expect(new Set(layout.nodes.map((node) => node.height)).size).toBe(1);
-  expect(layout.links).toHaveLength(3);
-  expect(layout.links.every((link) => link.path_ids[0] === "path-1")).toBe(true);
-});
-test("Other drill-down retains the original path IDs, flow IDs and observation window", () => {
-  const path = graphFixture().paths[0];
-  const result = pathDrill(
-    [
-      {
-        ...path,
-        id: "other",
-        other: true,
-        filter: {
-          ...path.filter,
-          path_ids: ["original-a", "original-b"],
-          flow_ids: ["flow-1", "flow-2"],
-        },
-      },
-    ],
-    "anchor-1",
-  );
-  expect(result).toMatchObject({
-    path_ids: "original-a,original-b",
-    flow_ids: "flow-1,flow-2",
-    anchor: "anchor-1",
-    window_start: path.filter.since,
-    window_end: path.filter.until,
-  });
-});
+
 test("actions use DNS evidence or the restored address, never invent a Fake-IP rule", () => {
   expect(
     flowTarget(
@@ -309,17 +269,25 @@ test("diagnostic history keeps 20 recent unique targets and round-trips test par
 test("global errors coalesce polling failures and retain history after toast dismissal", async () => {
   const { clearErrors, recordError, dismissError, errorSnapshot } =
     await import("../src/error-history");
+  const { resetStatus, statusSnapshot } = await import("../src/status-history");
   clearErrors();
+  resetStatus();
   for (let i = 0; i < 5; i++) recordError(new ApiError("offline"));
-  expect(errorSnapshot().entries.length).toBe(1);
-  expect(errorSnapshot().entries[0]!.count).toBe(5);
+  expect(errorSnapshot()?.code).toBe("offline");
+  expect(statusSnapshot()).toHaveLength(1);
+  expect(statusSnapshot()[0]!.count).toBe(5);
   dismissError();
   recordError(new ApiError("offline"));
-  expect(errorSnapshot().active).toBeNull();
-  expect(errorSnapshot().entries[0]!.count).toBe(6);
+  expect(errorSnapshot()).toBeNull();
+  expect(statusSnapshot()[0]!.count).toBe(6);
   recordError(new ApiError("version_conflict", 409));
-  expect(errorSnapshot().entries.length).toBe(1);
+  expect(statusSnapshot()).toHaveLength(1);
+  const different = new ApiError("invalid_response", 500);
+  recordError(different);
+  expect(errorSnapshot()).toBe(different);
+  expect(statusSnapshot()).toHaveLength(2);
   clearErrors();
+  resetStatus();
 });
 
 test("health outbound choice updates exact rules in place and takes precedence over suffix rules", () => {

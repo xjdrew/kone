@@ -3,7 +3,7 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/endpoints";
-import { Button, ErrorNotice } from "../components/ui";
+import { Button, ErrorNotice, KeyValues } from "../components/ui";
 import { matchingTargetRules, ruleCoversHost, type RuleMatch } from "../target-rule";
 import type { Config } from "../model";
 import styles from "./connection-health.module.css";
@@ -77,16 +77,13 @@ export function TargetOutbound({
             <strong className="mono">{target}</strong>
             {template && match && (
               <>
-                <dl className={styles.ruleFields}>
-                  <div>
-                    <dt>{t("rules.type")}</dt>
-                    <dd className="mono">{match.type}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("health.matchValue")}</dt>
-                    <dd className="mono">{match.pattern}</dd>
-                  </div>
-                </dl>
+                <KeyValues
+                  className={styles.ruleFields}
+                  entries={[
+                    [t("rules.type"), match.type],
+                    [t("health.matchValue"), match.pattern],
+                  ]}
+                />
                 <p>{t(`health.match.${scope}`, { pattern: match.pattern })}</p>
                 <p>
                   {existing.length

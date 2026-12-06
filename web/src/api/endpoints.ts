@@ -3,12 +3,12 @@ import { normalizeRuleTarget } from "../target-rule";
 import type { Activity } from "../status-history";
 import type {
   Document,
+  DNSRuntimeStatus,
   RuntimeState,
   SaveRequest,
   Validation,
   Operation,
   TrafficFilter,
-  TrafficResponse,
   Traffic,
   Readiness,
   PolicyState,
@@ -50,50 +50,19 @@ export const api = {
     request<Operation>(`/operations/${encodeURIComponent(id)}`, { signal }),
   operations: (signal?: AbortSignal) =>
     request<{ operations: Operation[] }>("/operations", { signal }),
-  traffic: async (values: TrafficFilter & { metric?: string }, signal?: AbortSignal) => {
-    const data = await request<TrafficResponse>(`/traffic?${query({ ...values })}`, { signal });
-    return {
-      traffic: trafficRecords(data.traffic),
-      sankey: {
-        ...data.sankey,
-        nodes: data.sankey.nodes ?? [],
-        links: data.sankey.links ?? [],
-        paths: data.sankey.paths ?? [],
-      },
-    };
-  },
   flows: (values: TrafficFilter, signal?: AbortSignal) =>
     request<Traffic>(`/flows?${query({ ...values })}`, { signal }).then(trafficRecords),
-  flow: (id: string, signal?: AbortSignal) =>
-    request<import("../model").Flow>(`/flows/${encodeURIComponent(id)}`, { signal }),
   dnsConfiguration: (signal?: AbortSignal) =>
     request<{
       running: boolean;
       defaults: { servers: string[]; source: string; public_fallback: boolean; warnings: string[] };
-      status: {
-        mode: string;
-        listen_address: string;
-        system_active: boolean;
-        system_requested: boolean;
-        fake_ip_pools?: {
-          prefix: string;
-          persistent: boolean;
-          storage_bytes?: number;
-          storage_limit?: number;
-          used: number;
-          capacity: number;
-          warning: boolean;
-          error?: string;
-        }[];
-        retired_fake_ip_pools?: string[];
-      };
+      status: DNSRuntimeStatus;
       interfaces: { address: string; interface: string }[];
     }>("/dns/configuration", { signal }),
   dnsStatus: (signal?: AbortSignal) =>
-    request<{ available: boolean; frozen: boolean; status?: import("../model").DNSRuntimeStatus }>(
-      "/dns/status",
-      { signal },
-    ),
+    request<{ available: boolean; frozen: boolean; status?: DNSRuntimeStatus }>("/dns/status", {
+      signal,
+    }),
   dns: (signal?: AbortSignal) =>
     request<{ status: Record<string, Json>; queries: import("../model").DNSQuery[] }>("/dns", {
       signal,

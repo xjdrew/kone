@@ -168,17 +168,8 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
       });
     if (path === "/connection-health")
       return respond({ status: "running", auto_enabled: false, entries: [], total: 0, dropped: 0 });
-    if (path === "/smart")
-      return respond({
-        enabled: false,
-        status: "disabled",
-        suggestions: [],
-        attempts: 0,
-        dropped: 0,
-      });
-    if (path === "/traffic") return respond(trafficFixture());
     if (path === "/flows") {
-      const traffic = trafficFixture().traffic;
+      const traffic = trafficFixture();
       const status = url.searchParams.get("status");
       if (status === "active-proxy")
         traffic.records = traffic.records.filter(
@@ -211,7 +202,7 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
       return respond(traffic);
     }
     if (path.startsWith("/flows/"))
-      return respond(trafficFixture().traffic.records.find((flow) => path.endsWith(flow.id)));
+      return respond(trafficFixture().records.find((flow) => path.endsWith(flow.id)));
     if (path === "/rules/target") {
       const host = url.searchParams.get("target") ?? "";
       const roots: Record<string, string> = {

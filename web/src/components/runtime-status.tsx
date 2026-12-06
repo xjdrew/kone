@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useConsole } from "../context";
 import { api } from "../api/endpoints";
 import { formatBytes, formatNumber, timestamp } from "../domain";
-import { Button, ErrorNotice } from "./ui";
+import { Button, ErrorNotice, KeyValues } from "./ui";
 import { OutboundName } from "../views/policy";
 import styles from "./runtime-status.module.css";
 
@@ -144,38 +144,26 @@ export function RuntimeStatus() {
           {!!connectionError && <p className="dangerText">{t("common.stale")}</p>}
           <section>
             <h3>{t("nav.connections")}</h3>
-            <dl className={styles.values}>
-              <div>
-                <dt>{t("stats.proxyActive")}</dt>
-                <dd>
-                  {count(connectionError ? undefined : running ? state.totals?.proxy_active : 0)}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("stats.allActive")}</dt>
-                <dd>{count(connectionError ? undefined : running ? state.totals?.active : 0)}</dd>
-              </div>
-              <div>
-                <dt>{t("stats.started")}</dt>
-                <dd>{count(totals?.started)}</dd>
-              </div>
-              <div>
-                <dt>{t("traffic.closed")}</dt>
-                <dd>{count(totals?.closed)}</dd>
-              </div>
-              <div>
-                <dt>{t("traffic.failed")}</dt>
-                <dd>{count(totals?.failed)}</dd>
-              </div>
-              <div>
-                <dt>
-                  {t("traffic.rejected")} / {t("traffic.canceled")}
-                </dt>
-                <dd>
-                  {count(totals?.rejected)} / {count(totals?.canceled)}
-                </dd>
-              </div>
-            </dl>
+            <KeyValues
+              className={styles.values}
+              entries={[
+                [
+                  t("stats.proxyActive"),
+                  count(connectionError ? undefined : running ? state.totals?.proxy_active : 0),
+                ],
+                [
+                  t("stats.allActive"),
+                  count(connectionError ? undefined : running ? state.totals?.active : 0),
+                ],
+                [t("stats.started"), count(totals?.started)],
+                [t("traffic.closed"), count(totals?.closed)],
+                [t("traffic.failed"), count(totals?.failed)],
+                [
+                  `${t("traffic.rejected")} / ${t("traffic.canceled")}`,
+                  `${count(totals?.rejected)} / ${count(totals?.canceled)}`,
+                ],
+              ]}
+            />
           </section>
           <section>
             <h3>{t("traffic.cumulative")}</h3>
@@ -217,36 +205,27 @@ export function RuntimeStatus() {
           </section>
           <section>
             <h3>DNS</h3>
-            <dl className={styles.values}>
-              <div>
-                <dt>{t("stats.domains")}</dt>
-                <dd>
-                  {count(
+            <KeyValues
+              className={styles.values}
+              entries={[
+                [
+                  t("stats.domains"),
+                  count(
                     dnsStatus?.fake_ip_ownership_available ? dnsStatus.fake_ip_domains : undefined,
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("stats.ipv4")}</dt>
-                <dd>{poolCount(false)}</dd>
-              </div>
-              <div>
-                <dt>{t("stats.ipv6")}</dt>
-                <dd>{poolCount(true)}</dd>
-              </div>
-              <div>
-                <dt>{t("stats.cache")}</dt>
-                <dd>
-                  {count(dnsStatus?.cache_entries)} / {count(dnsStatus?.cache_limit)}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("stats.queries")}</dt>
-                <dd>
-                  {count(dnsStatus?.history_entries)} / {count(dnsStatus?.history_limit)}
-                </dd>
-              </div>
-            </dl>
+                  ),
+                ],
+                [t("stats.ipv4"), poolCount(false)],
+                [t("stats.ipv6"), poolCount(true)],
+                [
+                  t("stats.cache"),
+                  `${count(dnsStatus?.cache_entries)} / ${count(dnsStatus?.cache_limit)}`,
+                ],
+                [
+                  t("stats.queries"),
+                  `${count(dnsStatus?.history_entries)} / ${count(dnsStatus?.history_limit)}`,
+                ],
+              ]}
+            />
             {pools?.map((pool) => (
               <p className={styles.note} key={pool.prefix}>
                 <span className="mono">{pool.prefix}</span>{" "}
