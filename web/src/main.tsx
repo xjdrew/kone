@@ -98,7 +98,20 @@ const traffic = createRoute({
     window_start: typeof search.window_start === "string" ? search.window_start : undefined,
     window_end: typeof search.window_end === "string" ? search.window_end : undefined,
   }),
-  component: TrafficView,
+  component: function TrafficRoute() {
+    const search = useSearch({ from: "/traffic" });
+    return search.view === "dns" ? (
+      <Navigate to="/dns" search={{ target: search.target }} replace />
+    ) : (
+      <TrafficView />
+    );
+  },
+});
+const dns = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dns",
+  validateSearch: (search: Record<string, unknown>) => ({ target: String(search.target ?? "") }),
+  component: () => <TrafficView dns />,
 });
 const policy = createRoute({
   getParentRoute: () => rootRoute,
@@ -132,7 +145,7 @@ const settings = createRoute({
   component: SettingsView,
 });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([home, traffic, policy, outbounds, settings]),
+  routeTree: rootRoute.addChildren([home, traffic, dns, policy, outbounds, settings]),
   history: createHashHistory(),
   defaultPreload: "intent",
   defaultErrorComponent: ScriptError,

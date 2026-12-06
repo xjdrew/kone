@@ -177,7 +177,7 @@ func (h *connectionHealth) run(ctx context.Context) error {
 		if len(h.latest) >= 512 {
 			break
 		}
-		if entry.Status == "attention" || entry.Status == "adjusted" {
+		if entry.Status == "attention" || entry.Status == "adjusted" || entry.Status == "observed" && entry.Reason != "" {
 			h.latest[key] = healthEvent{domain: entry.Domain, scope: entry.Scope, version: h.one.policy.Load().version}
 			h.due[key] = time.Now()
 		}
@@ -225,9 +225,16 @@ func (h *connectionHealth) run(ctx context.Context) error {
 			}
 			if e.result.Source == "business" && e.result.Status == "reachable" {
 				h.acceptBusinessSuccess(e)
+				// A successful reply needs no active probes. In particular, adding
+				// direct replies must not turn ordinary traffic into a probe load.
+				continue
 			}
 			if e.reason != "" {
-				if _, err := h.ledger.Observe(e.domain, e.scope, e.reason, e.result); err != nil {
+				status := "attention"
+				if e.reason == "business_failed" {
+					status = "observed"
+				}
+				if _, err := h.ledger.observe(e.domain, e.scope, e.reason, e.result, status); err != nil {
 					h.storageError(err)
 				}
 			}
@@ -566,10 +573,12 @@ func (h *connectionHealth) check(e healthEvent) {
 	webReachable := false
 	effectiveDNSOK := localDNSOK
 	failedWebPorts := 0
-	businessOK := true
+	currentReachable := false
+	testedPorts, failedPorts := 0, 0
+	businessFailure := e.reason == "business_failed" || prior.Reason == "business_failed"
 	for _, r := range prior.Results {
-		if r.Source == "business" && r.Protocol != "tcp" && r.Protocol != "dns" && r.Status == "failed" {
-			businessOK = false
+		if r.Source == "business" && r.Protocol != "dns" && r.Status == "failed" {
+			businessFailure = true
 		}
 	}
 	expiry := time.Now().Add(5 * time.Minute)
@@ -586,6 +595,11 @@ func (h *connectionHealth) check(e healthEvent) {
 		current := decision.Outbound
 		r := h.probe(ctx, s, current, e.domain, port, message, e.manual)
 		results = append(results, r)
+		testedPorts++
+		currentReachable = currentReachable || healthSuccess(r)
+		if r.Status == "failed" {
+			failedPorts++
+		}
 		if port == 80 || port == 443 {
 			webReachable = webReachable || healthSuccess(r)
 			if r.Status == "failed" {
@@ -596,15 +610,6 @@ func (h *connectionHealth) check(e healthEvent) {
 		// can remain usable when that separate lookup fails.
 		if healthSuccess(r) && current != BuiltinDirect {
 			effectiveDNSOK = true
-		}
-		isBusiness := e.result.Source == "business" && e.result.Port == port
-		for _, old := range prior.Results {
-			if old.Source == "business" && old.Port == port && old.Protocol == "tcp" && old.Status == "failed" {
-				isBusiness = true
-			}
-		}
-		if isBusiness && !healthSuccess(r) {
-			businessOK = false
 		}
 		if healthSuccess(r) || decision.DecisionSource != "base-final" || privateScope {
 			continue
@@ -647,7 +652,7 @@ func (h *connectionHealth) check(e healthEvent) {
 	}
 	now := time.Now()
 	reason := ""
-	if !effectiveDNSOK {
+	if !effectiveDNSOK && !currentReachable {
 		reason = "dns_failed"
 	}
 	webStatus := "unknown"
@@ -655,10 +660,14 @@ func (h *connectionHealth) check(e healthEvent) {
 		webStatus = "reachable"
 	} else if failedWebPorts == 2 {
 		webStatus = "failed"
-		reason = "web_unreachable"
 	}
-	if !businessOK {
-		reason = "business_failed"
+	// Evaluate only the current rule-selected paths. Candidate success must not
+	// hide a failed current path, and unknown/unexecuted probes are not failures.
+	if !currentReachable && testedPorts > 0 && testedPorts == failedPorts {
+		reason = "web_unreachable"
+		if businessFailure {
+			reason = "business_failed"
+		}
 	}
 	if effectiveDNSOK && !localDNSOK {
 		results = append(results, HealthResult{Protocol: "dns", Source: "effective", Status: "answered", Stage: "proxy_dns", Time: now})
@@ -716,7 +725,7 @@ func (h *connectionHealth) check(e healthEvent) {
 	_, proxy443 := proposed[443]
 	coversWeb := webReachable || proxy80 || proxy443 || (!entry.WebUnreachable && entry.Reason != "web_unreachable")
 	mode, _ := PolicyMode(s.cfg)
-	auto := s.cfg.Policy.RuleVersion == 2 && mode != "custom" && s.cfg.Policy.Smart.AutoEnabled && repeated && h.errorText == "" && h.network != "" && len(proposed) > 0 && coversBusiness && coversWeb
+	auto := reason != "" && s.cfg.Policy.RuleVersion == 2 && mode != "custom" && s.cfg.Policy.Smart.AutoEnabled && repeated && h.errorText == "" && h.network != "" && len(proposed) > 0 && coversBusiness && coversWeb
 	stillApplied := len(h.choices[key]) > 0 && coversBusiness && coversWeb
 	for port, choice := range h.choices[key] {
 		p, valid := proposed[port]
@@ -726,17 +735,17 @@ func (h *connectionHealth) check(e healthEvent) {
 		h.choices[key] = proposed
 	}
 	h.mu.Unlock()
-	if (auto || stillApplied) && exists {
+	if exists && entry.Reason != "" && (entry.Status == "attention" || entry.Status == "observed") && currentReachable {
+		if err := h.ledger.Resolve(e.domain, e.scope, generation, "reachable", now); err != nil {
+			h.storageError(err)
+		}
+	} else if (auto || stillApplied) && exists {
 		if err := h.ledger.Resolve(e.domain, e.scope, generation, func() string {
 			if auto {
 				return "automatic"
 			}
 			return "manual"
 		}(), now); err != nil {
-			h.storageError(err)
-		}
-	} else if exists && entry.Status == "attention" && (webReachable || effectiveDNSOK && !entry.WebUnreachable && entry.Reason != "web_unreachable") && businessOK && reason == "" {
-		if err := h.ledger.Resolve(e.domain, e.scope, generation, "retest", now); err != nil {
 			h.storageError(err)
 		}
 	}
@@ -911,13 +920,13 @@ func (h *connectionHealth) route(domain string, port uint16, protocol string, de
 	return decision
 }
 
-// A reply on a current, explicit domain-proxy rule is stronger evidence than
-// an auxiliary native DNS failure. Only count its presence, never its content.
+// A reply on a current rule path establishes target reachability. Retain other
+// failed port evidence in history rather than claiming those ports recovered.
 func (h *connectionHealth) acceptBusinessSuccess(e healthEvent) {
 	h.reconcile.Lock()
 	defer h.reconcile.Unlock()
 	s := h.one.policy.Load()
-	if e.version != s.version || e.result.Outbound == BuiltinDirect {
+	if e.version != s.version {
 		return
 	}
 	decision := s.rule.Decide(e.domain, e.result.Protocol, e.result.Port)
@@ -930,28 +939,20 @@ func (h *connectionHealth) acceptBusinessSuccess(e healthEvent) {
 	h.ledger.mu.Lock()
 	entry, exists := h.ledger.entries[healthKey(e.domain, e.scope)]
 	h.ledger.mu.Unlock()
-	if !exists || entry.Status != "attention" || entry.WebUnreachable || entry.Reason != "dns_failed" || e.result.Time.Before(entry.Last) {
+	if !exists || (entry.Status != "attention" && entry.Status != "observed") || entry.Reason == "" || e.result.Time.Before(entry.Last) {
 		return
-	}
-	for _, result := range entry.Results {
-		if result.Source == "business" && result.Status == "failed" && result.Protocol != "dns" && (result.Protocol != e.result.Protocol || result.Port != e.result.Port) {
-			return
-		}
 	}
 	if err := h.ledger.Refresh(e.domain, e.scope, []HealthResult{e.result}, "unknown"); err != nil {
 		h.storageError(err)
 		return
 	}
 	if h.one.policy.Load() == s {
-		if err := h.ledger.Resolve(e.domain, e.scope, entry.Generation, "retest", time.Now()); err != nil {
+		if err := h.ledger.Resolve(e.domain, e.scope, entry.Generation, "reachable", time.Now()); err != nil {
 			h.storageError(err)
 		}
 	}
 }
 func (one *One) observeHealthSuccess(s *runtimeSnapshot, destination M.Socksaddr, outbound string) {
-	if outbound == BuiltinDirect {
-		return
-	}
 	if table := one.tableForAddress(destination.Addr); table != nil {
 		if record := table.GetByIP(net.IP(destination.Addr.AsSlice())); record != nil {
 			one.health.offer(healthEvent{domain: record.Hostname, version: s.version, result: HealthResult{Protocol: "tcp", Port: destination.Port, Source: "business", Outbound: outbound, Status: "reachable", Stage: "transfer", Time: time.Now()}})

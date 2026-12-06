@@ -1,3 +1,4 @@
+import { recordNotice } from "../status-history";
 import { Recovery } from "./recovery";
 import { ResolverFields } from "./resolvers";
 import { AccessSettings } from "./access";
@@ -338,7 +339,6 @@ function DataSettings() {
         setText("");
         setPreview(null);
         await context.refresh();
-        context.notify({ key: "common.savedPaused" });
       }
     } catch (caught) {
       setError(caught);
@@ -351,7 +351,6 @@ function DataSettings() {
     try {
       await request(path, { method: "POST", body: { base_version: context.document?.version } });
       await context.refresh();
-      context.notify({ key: "common.savedPaused" });
     } catch (caught) {
       setError(caught);
     }
@@ -457,9 +456,7 @@ function DataSettings() {
         <Button
           disabled={!context.admin}
           onClick={() => {
-            void request("/privacy/clear", { method: "POST", body: {} })
-              .then(() => context.notify({ key: "common.success" }))
-              .catch(setError);
+            void request("/privacy/clear", { method: "POST", body: {} }).catch(setError);
           }}
         >
           {t("settings.clear")}
@@ -512,7 +509,6 @@ function GeoIP() {
         });
       await data.refetch();
       await context.refresh();
-      context.notify({ key: "common.saved" });
     } catch (caught) {
       setError(caught);
     } finally {
@@ -681,7 +677,13 @@ function InterfaceSettings() {
         <LanguageSelect />
       </Field>
       <Field label={t("common.theme")}>
-        <select value={theme} onChange={(event) => setTheme(event.target.value)}>
+        <select
+          value={theme}
+          onChange={(event) => {
+            setTheme(event.target.value);
+            recordNotice("status.action.theme", undefined, event.target.value);
+          }}
+        >
           {["dark", "light", "system"].map((value) => (
             <option key={value} value={value}>
               {t(`common.${value}`)}
@@ -690,7 +692,13 @@ function InterfaceSettings() {
         </select>
       </Field>
       <Field label={t("common.density")}>
-        <select value={density} onChange={(event) => setDensity(event.target.value)}>
+        <select
+          value={density}
+          onChange={(event) => {
+            setDensity(event.target.value);
+            recordNotice("status.action.density", undefined, event.target.value);
+          }}
+        >
           {["compact", "comfortable"].map((value) => (
             <option key={value} value={value}>
               {t(`common.${value}`)}

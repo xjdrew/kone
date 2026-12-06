@@ -70,7 +70,6 @@ export function AccessSettings() {
       });
       setDraft(enable ? undefined : values);
       await Promise.all([lan.refetch(), sessions.refetch()]);
-      context.notify({ key: enable ? "access.enabled" : "access.disabled" });
     } catch (caught) {
       setError(caught);
       await lan.refetch();
@@ -81,7 +80,7 @@ export function AccessSettings() {
   async function copy(value: string) {
     try {
       await copyText(value);
-      context.notify({ key: "common.copied" });
+      context.notify({ key: "status.action.copyAccess" });
     } catch {
       context.notify({ key: "access.copyFailed" });
     }
@@ -331,7 +330,6 @@ export function AccessSettings() {
                   form.reset();
                   await context.refresh();
                   await sessions.refetch();
-                  context.notify({ key: "common.saved" });
                   if (enableAfterSave) await apply(true);
                 } catch (caught) {
                   setPasswordError(caught);
@@ -421,7 +419,6 @@ export function AccessSettings() {
                       })
                         .then(async () => {
                           await sessions.refetch();
-                          context.notify({ key: "access.revoked" });
                         })
                         .catch(setSessionError);
                     }}

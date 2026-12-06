@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { fixture } from "./fixture";
-import { trafficFixture } from "../test/factories";
+import { trafficFixture, flowFixture } from "../test/factories";
 
 test("@compat script errors retain navigation and print diagnostic context without response values", async ({
   page,
@@ -12,11 +12,15 @@ test("@compat script errors retain navigation and print diagnostic context witho
     if (message.type() !== "error") return;
     reports.push(message.text());
   });
-  await page.route("**/api/v1/traffic?**", (route) => {
+  await page.route("**/api/v1/flows?**", (route) => {
     const response = trafficFixture();
     return route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ ...response, traffic: { ...response.traffic, totals: null } }),
+      body: JSON.stringify({
+        ...response,
+        totals: null,
+        records: [{ ...flowFixture(), protocol: null }],
+      }),
     });
   });
   await page.goto("/#/traffic?view=overview&target=private.example");
@@ -29,7 +33,7 @@ test("@compat script errors retain navigation and print diagnostic context witho
   expect(
     report.responses.some(
       (response: { path: string; shape: Record<string, string> }) =>
-        response.path === "/traffic" && response.shape["traffic.totals"] === "null",
+        response.path === "/flows" && response.shape["totals"] === "null",
     ),
   ).toBe(true);
   for (const secret of ["private-password", "fixture-csrf", "private.example"])
@@ -48,7 +52,7 @@ test("@compat Traffic recovers from startup unavailability and null empty collec
   data.state.data_state = "starting";
   let available = false;
   let populated = false;
-  await page.route("**/api/v1/traffic?**", (route) => {
+  await page.route("**/api/v1/flows?**", (route) => {
     if (!available)
       return route.fulfill({
         status: 503,
@@ -58,26 +62,18 @@ test("@compat Traffic recovers from startup unavailability and null empty collec
     const response = trafficFixture();
     return route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(
-        populated
-          ? response
-          : {
-              traffic: { ...response.traffic, records: null, total: 0 },
-              sankey: { ...response.sankey, nodes: null, links: null, paths: null, total: 0 },
-            },
-      ),
+      body: JSON.stringify(populated ? response : { ...response, records: null, total: 0 }),
     });
   });
   await page.goto("/#/traffic?view=overview");
   await expect.poll(() => data.requests.some((request) => request.path === "/state")).toBe(true);
   await expect(page.locator(".errorToast")).toBeVisible();
   available = true;
-  await expect(page.locator("main")).toContainText("Paths appear when traffic enters KONE.");
-  await page.getByRole("link", { name: "Connections", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   await expect(page.locator("main")).toContainText("No matching records. Adjust your filters.");
   populated = true;
   await expect(
-    page.locator("main").getByRole("button", { name: "www.google.com", exact: true }).first(),
+    page.locator("main").getByRole("button", { name: "www.google.com:443", exact: true }).first(),
   ).toBeVisible();
   await expect(page.locator("main")).not.toContainText("[KONE Web] Script error:");
 });
@@ -154,7 +150,7 @@ test("@compat default direct routing starts immediately; only real blockers requ
   );
   await dialog.getByRole("button", { name: "Check again" }).click();
   await expect(page.locator(".errorToast")).toBeVisible();
-  await page.locator(".errorToast").getByText("Technical details").click();
+  await page.locator(".errorToast").getByText("View details").click();
   await expect(page.locator(".errorToast")).toContainText("Host check failed");
   await page.unroute("**/api/v1/readiness");
 
@@ -220,6 +216,8 @@ test("traffic evidence creates one precise TCP rule and scoped undo restores it"
 }) => {
   const data = await fixture(page);
   await page.goto("/#/traffic?view=connections");
+  await page.getByRole("switch", { name: "Status", exact: true }).click();
+  await page.getByRole("combobox", { name: "Outbound", exact: true }).selectOption("");
   const row = page.getByRole("row").filter({ hasText: "149.154.167.50:443" });
   await row.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: /Proxy through.*Local HTTP/ }).click();
@@ -236,12 +234,15 @@ test("traffic evidence creates one precise TCP rule and scoped undo restores it"
     ports: [443],
     outbound: "Local HTTP",
   });
+  await page
+    .locator("footer")
+    .getByRole("button", { name: /^Status/ })
+    .click();
   await page.getByRole("button", { name: "Undo this change" }).click();
+  await page.keyboard.press("Escape");
   await expect.poll(() => data.document.config.rules.length).toBe(2);
-  await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("button", { name: /www.google.com:.*B\/s/ }).click();
-  await expect(page).toHaveURL(/anchor=anchor-1/);
-  await expect(page).toHaveURL(/path_ids=path-1/);
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Overview", exact: true })).toHaveCount(0);
 });
 test("DNS context stays unscoped and Telegram comparison disables TLS", async ({ page }) => {
   const data = await fixture(page);
@@ -289,11 +290,20 @@ test("remote session loss removes protected data and read-only actions are disab
   await expect(page.getByRole("navigation", { name: "KONE" })).toHaveCount(0);
   await page.getByLabel("Management password").fill("fixture-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Network overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connections" })).toBeVisible();
   await expect(page.getByRole("switch", { name: "Enable proxy" })).toBeDisabled();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Interface", exact: true }).click();
+  await page.getByLabel("Theme", { exact: true }).selectOption("light");
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("kone.status-history.v1")!).length),
+  ).toBeGreaterThan(0);
   data.authenticated = false;
   await expect(page.getByRole("heading", { name: "Open your network workspace" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Network overview" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Connections" })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("kone.status-history.v1")!)),
+  ).toEqual([]);
   expect(
     data.requests.filter((request) => request.path === "/config" && request.method === "PUT"),
   ).toHaveLength(0);
@@ -319,19 +329,18 @@ test("@compat compact navigation, inline outbound editing and en/zh changes work
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("dialog", { name: "Commands" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Commands" }).fill("Connections");
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("textbox", { name: "Commands" }).fill("Traffic");
+  await page.getByRole("button", { name: "Traffic", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("snapshot drilling and settings navigation retain evidence; edits survive conflicts", async ({
+test("live connection navigation and settings retain context; edits survive conflicts", async ({
   page,
 }) => {
   const data = await fixture(page);
   await page.goto("/#/traffic");
-  await page.getByRole("button", { name: /www.google.com:.*B\/s/ }).click();
-  await expect(page).toHaveURL(/window_start=/);
+  await page.getByRole("switch", { name: "Status", exact: true }).click();
   const evidenceURL = page.url();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: /Back to workspace/ }).click();
@@ -470,7 +479,7 @@ test("@compat generic diagnostics keep per-outbound progress and expand one resu
     result: { results: rows },
   });
   await page.goto("/#/outbounds");
-  await expect(page.getByRole("navigation", { name: "KONE" }).getByRole("link")).toHaveCount(3);
+  await expect(page.getByRole("navigation", { name: "KONE" }).getByRole("link")).toHaveCount(4);
   await expect(page.getByRole("heading", { name: "Outbounds", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Diagnostics", exact: true }).click();
   await expect(
@@ -695,22 +704,52 @@ test("@compat health combines ports and saves an outbound choice without a probe
     1,
   );
   await expect(page.getByText("Recent failed connection evidence", { exact: true })).toHaveCount(0);
-  await health.getByRole("button", { name: "Choose outbound", exact: true }).click();
-  const editor = health.getByRole("group", { name: "Choose outbound", exact: true });
-  await expect(editor.getByLabel("Match type", { exact: true })).toHaveValue("DOMAIN-SUFFIX");
-  const matchType = editor.getByLabel("Match type", { exact: true });
-  const pattern = editor.getByLabel("Match value", { exact: true });
-  await matchType.selectOption("DOMAIN-KEYWORD");
-  await expect(pattern).toHaveValue("google");
-  await expect(editor).toContainText("every domain containing");
-  await matchType.selectOption("DOMAIN");
-  await expect(pattern).toHaveValue("www.google.com");
-  await matchType.selectOption("DOMAIN-SUFFIX");
-  await pattern.fill("other.example");
-  await expect(editor.getByRole("button", { name: "Local HTTP", exact: true })).toBeDisabled();
-  await pattern.fill("google.com");
-
-  await editor.getByRole("button", { name: "Local HTTP", exact: true }).click();
+  await expect(health.getByRole("button", { name: "Retest", exact: true })).toHaveCount(0);
+  await health.getByRole("button", { name: "www.google.com", exact: true }).click();
+  await expect(health.getByRole("button", { name: "Retest", exact: true })).toBeVisible();
+  await health.getByRole("button", { name: "www.google.com", exact: true }).click();
+  await health
+    .getByRole("button", { name: "Change outbound for www.google.com", exact: true })
+    .click();
+  const editor = page.getByRole("menu", { name: "Choose outbound", exact: true });
+  await expect(editor).toContainText("Match type");
+  await expect(editor).toContainText("DOMAIN-SUFFIX");
+  await expect(editor).toContainText("Match value");
+  await expect(editor).toContainText("google.com");
+  await expect(editor.getByRole("textbox")).toHaveCount(0);
+  await expect(editor.getByRole("combobox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(
+    health.getByRole("button", { name: "Change outbound for www.google.com", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  const viewport = page.viewportSize()!;
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 320, height: 760 });
+  await health
+    .getByRole("button", { name: "Change outbound for www.google.com", exact: true })
+    .click();
+  await expect
+    .poll(async () => {
+      const box = await editor.boundingBox();
+      return (
+        !!box && box.x >= 0 && box.x + box.width <= 320 && box.y >= 0 && box.y + box.height <= 760
+      );
+    })
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(viewport);
+  await health
+    .getByRole("button", { name: "Change outbound for www.google.com", exact: true })
+    .click();
+  data.conflict = true;
+  await editor.getByRole("menuitem", { name: "Local HTTP", exact: true }).click();
+  await expect(editor.getByRole("alert")).toContainText("Another editor saved a revision");
+  await expect(editor).toBeVisible();
+  expect(actions).toEqual([]);
+  data.conflict = false;
+  await editor.getByRole("menuitem", { name: "Local HTTP", exact: true }).click();
   await expect.poll(() => actions).toEqual(["rule_applied"]);
   expect(data.document.config.rules[0]).toMatchObject({
     type: "DOMAIN-SUFFIX",
@@ -741,6 +780,7 @@ test("@compat health combines ports and saves an outbound choice without a probe
   entry.temporary = { "443": "Local HTTP" };
   await health.getByRole("button", { name: "Automatically adjusted", exact: true }).click();
   await expect(health.getByText("TCP/443 → Local HTTP")).toBeVisible();
+  await health.getByRole("button", { name: "www.google.com", exact: true }).click();
   await health.getByRole("button", { name: "Pin as manual rule" }).click();
   await expect.poll(() => actions).toEqual(["rule_applied", "pin"]);
   entry.status = "attention";
@@ -756,8 +796,10 @@ test("@compat health combines ports and saves an outbound choice without a probe
   await auto.check();
   await expect.poll(() => data.document.config.policy?.smart?.["auto-enabled"]).toBe(true);
 
-  await health.getByRole("button", { name: "Choose outbound", exact: true }).click();
-  await editor.getByRole("button", { name: "direct", exact: true }).click();
+  await health
+    .getByRole("button", { name: "Change outbound for www.google.com", exact: true })
+    .click();
+  await editor.getByRole("menuitem", { name: "direct", exact: true }).click();
   await expect.poll(() => data.document.config.rules[0]!.outbound).toBe("direct");
   await expect(editor).toHaveCount(0);
   await expect(health.getByRole("button", { name: "www.google.com", exact: true })).toBeVisible();
@@ -766,7 +808,7 @@ test("@compat health combines ports and saves an outbound choice without a probe
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("@compat comfortable changes typography and offline errors stay out of page flow", async ({
+test("@compat comfortable density and docked tools retain error history and resize", async ({
   page,
 }) => {
   const data = await fixture(page);
@@ -785,21 +827,30 @@ test("@compat comfortable changes typography and offline errors stay out of page
   expect((await main.boundingBox())!.y).toBe(top);
   await expect(page.locator(".errorToast")).toHaveCount(0, { timeout: 12000 });
   const bounds = await main.boundingBox();
-  await page.getByRole("button", { name: "Notifications 1", exact: true }).click();
+  await page.getByRole("button", { name: "Status 1", exact: true }).click();
   const panel = page.getByRole("region", { name: "Tools", exact: true });
-  await expect(panel.getByRole("tabpanel", { name: /Notifications/ })).toContainText(
+  await expect(panel.getByRole("tabpanel", { name: /Status/ })).toContainText(
     "Cannot reach this KONE host",
   );
-  expect(await main.boundingBox()).toEqual(bounds);
+  const dockedBounds = await main.boundingBox();
+  expect(dockedBounds!.height).toBeLessThan(bounds!.height);
+  expect(dockedBounds!.y).toBe(bounds!.y);
   await panel.getByRole("tab", { name: "Diagnostics", exact: true }).click();
   await expect(panel.getByRole("tabpanel", { name: "Diagnostics", exact: true })).toBeVisible();
   await panel.getByRole("tab", { name: "Diagnostics", exact: true }).press("ArrowRight");
   await expect(panel.getByRole("tab", { name: "Logs", exact: true })).toBeFocused();
   await expect(page.locator("#tool-panel")).toHaveCount(1);
-  expect(await main.boundingBox()).toEqual(bounds);
+  expect(await main.boundingBox()).toEqual(dockedBounds);
+  const splitter = panel.getByRole("separator", { name: "Resize tool panel" });
+  const height = Number(await splitter.getAttribute("aria-valuenow"));
+  await splitter.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(splitter).toHaveAttribute("aria-valuenow", String(height + 20));
+  expect((await main.boundingBox())!.height).toBe(dockedBounds!.height - 20);
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Notifications 1", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Status 1", exact: true })).toBeFocused();
+  expect(await main.boundingBox()).toEqual(bounds);
 });
 
 test("@compat recovery explains eligibility and follows the task through reinspection", async ({
@@ -1081,4 +1132,324 @@ test("@compat shift ranges follow visible rules and change outbounds in one save
   await expect(
     page.getByRole("checkbox", { name: "Edit google.com", exact: true }),
   ).not.toBeChecked();
+});
+
+test("@compat Status retains named saves on reload, restores panel height and reports undo conflicts", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  await page.goto("/#/policy");
+  await page.getByRole("button", { name: "Add rule", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Domain / address / country", { exact: true }).fill("status.example");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(page.locator("footer")).toContainText("Save proxy rules: status.example");
+  await page.locator("footer").getByRole("button", { name: "Status", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Tools", exact: true });
+  await expect(panel).toContainText("Saved. Enable the proxy when ready.");
+  await expect(panel.getByText("status.example", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Technical details", { exact: true })).toHaveCount(0);
+  data.document.version++;
+  data.state.saved_version = data.document.version;
+  await panel.getByRole("button", { name: "Undo this change" }).click();
+  await expect(panel).toContainText("Undo configuration change");
+  await expect(panel).toContainText(
+    "Settings changed elsewhere. Your draft is retained; reload and compare before saving.",
+  );
+  expect(data.document.config.rules.some((rule) => rule.pattern === "status.example")).toBe(true);
+  const splitter = panel.getByRole("separator");
+  const initialHeight = Number(await splitter.getAttribute("aria-valuenow"));
+  const box = (await splitter.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 30, { steps: 3 });
+  await page.mouse.up();
+  await expect(splitter).toHaveAttribute("aria-valuenow", String(initialHeight + 30));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Proxy rules", exact: true })).toBeVisible();
+  await page
+    .locator("footer")
+    .getByRole("button", { name: /^Status/ })
+    .click();
+  await expect(panel).toContainText("Save proxy rules");
+  await expect(panel.getByRole("button", { name: "Undo this change" })).toHaveCount(0);
+  await expect(panel.getByRole("separator")).toHaveAttribute(
+    "aria-valuenow",
+    String(initialHeight + 30),
+  );
+  await panel.getByRole("button", { name: "Clear history", exact: true }).click();
+  await expect(panel).toContainText("No activity yet");
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("kone.status-history.v1")!)),
+  ).toEqual([]);
+});
+
+test("@compat Status tracks multiple tasks while closed and resumes task tracking after refresh", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  let serial = 0;
+  await page.route("**/api/v1/lifecycle/preflight", (route) => {
+    const operation = {
+      id: `preflight-${++serial}`,
+      kind: "preflight",
+      status: "running",
+      stage: "configuration",
+      started_at: new Date().toISOString(),
+    };
+    data.operations.push(operation);
+    return route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify(operation),
+    });
+  });
+  await page.goto("/#/settings?section=capture");
+  const review = page.getByRole("button", { name: "Review readiness", exact: true });
+  await review.click();
+  await expect.poll(() => data.operations.length).toBe(1);
+  await review.click();
+  await expect.poll(() => data.operations.length).toBe(2);
+  await expect(page.locator("#tool-panel")).toHaveCount(0);
+  data.operations[0]!.status = "succeeded";
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          JSON.parse(sessionStorage.getItem("kone.status-history.v1")!).find(
+            (entry: { operationId?: string }) => entry.operationId === "preflight-1",
+          )?.status,
+      ),
+    )
+    .toBe("succeeded");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  data.operations[1]!.status = "failed";
+  data.operations[1]!.error = "Fixture preflight failed";
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          JSON.parse(sessionStorage.getItem("kone.status-history.v1")!).find(
+            (entry: { operationId?: string }) => entry.operationId === "preflight-2",
+          )?.status,
+      ),
+    )
+    .toBe("failed");
+  await expect(page.locator("#tool-panel")).toHaveCount(0);
+  await page
+    .locator("footer")
+    .getByRole("button", { name: /^Status/ })
+    .click();
+  const panel = page.getByRole("region", { name: "Tools", exact: true });
+  await expect(panel.getByText("Check proxy readiness", { exact: true })).toHaveCount(2);
+  await panel.getByText("View details", { exact: true }).first().click();
+  await expect(panel).toContainText("Fixture preflight failed");
+});
+
+test("@compat unified Traffic retains connection evidence and reveals runtime totals on demand", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  data.state.state = data.state.data_state = "running";
+  const traffic = trafficFixture();
+  data.state.totals = {
+    ...traffic.totals,
+    active: 7,
+    proxy_active: 2,
+    proxy_upload_rate: 2048,
+    proxy_download_rate: 4096,
+  };
+  traffic.proxy_active = 2;
+  traffic.outbounds = [
+    { name: "direct", upload: 1024, download: 2048 },
+    { name: "Local HTTP", upload: 20480, download: 1048576 },
+  ];
+  traffic.totals.upload = 21504;
+  traffic.totals.download = 1050624;
+  traffic.totals.started = 12;
+  traffic.records = [
+    flowFixture({
+      target: "active.example:443",
+      domain: "active.example",
+      process_name: "Browser",
+      upload: 1,
+      download: 2,
+    }),
+    flowFixture({
+      id: "connecting",
+      target: "connecting.example:443",
+      status: "connecting",
+      effective_outbound: "",
+      attempted_outbound: "Local HTTP",
+    }),
+    flowFixture({ id: "direct", target: "direct.example:443", effective_outbound: "direct" }),
+    flowFixture({
+      id: "closed",
+      target: "closed.example:443",
+      status: "closed",
+      ended_at: new Date().toISOString(),
+    }),
+    flowFixture({
+      id: "failed",
+      target: "failed.example:443",
+      status: "failed",
+      effective_outbound: "direct",
+    }),
+  ];
+  let liveRequests = 0;
+  await page.route("**/api/v1/flows?**", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    let records = traffic.records;
+    if (query.get("status") === "active-proxy") {
+      liveRequests++;
+      records = records.filter(
+        (f) => f.status === "active" && !["direct", "reject"].includes(f.effective_outbound),
+      );
+    }
+    if (query.get("status") === "active") records = records.filter((f) => f.status === "active");
+    if (query.get("status") === "ended")
+      records = records.filter((f) => !["active", "connecting"].includes(f.status));
+    if (query.get("proxy_only") === "true")
+      records = records.filter((f) => !["direct", "reject"].includes(f.effective_outbound));
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ...traffic, records, total: records.length }),
+    });
+  });
+  await page.goto("/#/traffic");
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await expect(page.locator(".viewTabs")).toHaveCount(0);
+  await expect(page.locator(".workspaceNav a")).toHaveText([
+    "Traffic",
+    "Proxy rules",
+    "Outbounds",
+    "DNS",
+  ]);
+  const statusFilter = page.getByRole("switch", { name: "Status", exact: true });
+  await expect(statusFilter).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Group by target", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show ended", exact: true })).toHaveCount(0);
+  await expect(page.locator(".filterDetails")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Protocol", exact: true })).toHaveCount(0);
+  const connection = page.getByRole("button", { name: "active.example:443", exact: true });
+  await expect(connection).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Matched rule", exact: true })).toBeVisible();
+  await expect(page.locator("main")).toContainText("Browser");
+  await expect(page.getByRole("button", { name: "direct.example:443", exact: true })).toHaveCount(
+    0,
+  );
+  await connection.click();
+  await expect(page.locator(".inspector")).toContainText("active.example");
+  const live = page.getByRole("switch", { name: "Live refresh", exact: true });
+  await expect(live).toBeChecked();
+  const trigger = page.getByRole("button", { name: "Runtime status", exact: true });
+  await expect(trigger).toContainText("↑ 2 KB/s");
+  await expect(trigger).toContainText("↓ 4 KB/s");
+  await expect(page.locator(".topbar")).not.toContainText("Active 7");
+  const target = page.getByRole("searchbox", { name: "Target", exact: true });
+  await target.focus();
+  await trigger.hover();
+  const panel = page.getByRole("dialog", { name: "Runtime status", exact: true });
+  await expect(panel).toBeVisible();
+  await expect(target).toBeFocused();
+  await panel.hover();
+  await expect(panel).toContainText("Connections since enabled");
+  await expect(panel).toContainText("12");
+  await expect(panel).toContainText("20 KB");
+  await expect(panel).toContainText("1 MB");
+  await expect(panel).toContainText("Fake-IP domains");
+  await expect(panel.locator("dl > div").filter({ hasText: "Fake-IP domains" })).toContainText("3");
+  await expect(panel).toContainText("Retired pool");
+  await trigger.click();
+  await page.mouse.move(0, 0);
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await live.click();
+  await expect(live).not.toBeChecked();
+  const before = liveRequests;
+  const states = data.requests.filter((r) => r.path === "/state").length;
+  await page.waitForTimeout(3300);
+  expect(liveRequests).toBe(before);
+  expect(data.requests.filter((r) => r.path === "/state").length).toBeGreaterThan(states);
+  await live.click();
+  await expect.poll(() => liveRequests).toBeGreaterThan(before);
+  await page.getByRole("switch", { name: "Status", exact: true }).click();
+  await expect(page.getByRole("button", { name: "closed.example:443", exact: true })).toBeVisible();
+  await expect(connection).toBeVisible();
+  await page.getByRole("combobox", { name: "Outbound", exact: true }).selectOption("");
+  await expect(page.getByRole("button", { name: "failed.example:443", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "connecting.example:443", exact: true }),
+  ).toBeVisible();
+  await expect(statusFilter).not.toBeChecked();
+  await statusFilter.click();
+  await expect(statusFilter).toBeChecked();
+  await expect(connection).toBeVisible();
+  await expect(page.getByRole("button", { name: "closed.example:443", exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: "connecting.example:443", exact: true }),
+  ).toHaveCount(0);
+  const grouping = page.getByRole("checkbox", { name: "Group by target", exact: true });
+  await grouping.check();
+  await expect(page.getByRole("button", { name: /active.example/ }).first()).toBeVisible();
+  await grouping.uncheck();
+  await page.setViewportSize({ width: 320, height: 760 });
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  const box = await panel.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await page.locator(".workspaceNav").getByRole("link", { name: "DNS", exact: true }).click();
+  await expect(page).toHaveURL(/#\/dns/);
+  await expect(
+    page.locator(".workspaceNav").getByRole("link", { name: "DNS", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+});
+
+test("@compat unapplied configuration appears only as a conditional top-bar action", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  data.state.state = data.state.data_state = "running";
+  data.state.running_version = data.state.saved_version;
+  await page.goto("/#/outbounds");
+  const apply = page
+    .locator(".topbar")
+    .getByRole("button", { name: "Apply saved configuration", exact: true });
+  await expect(apply).toHaveCount(0);
+  data.state.saved_version++;
+  await expect(apply).toBeVisible();
+  await expect(page.locator(".runtimeStrip")).toHaveCount(0);
+  await expect(page.locator(".viewHeader p")).toHaveCount(0);
+  data.state.running_version = data.state.saved_version;
+  await expect(apply).toHaveCount(0);
+});
+
+test("@compat DNS Live switch pauses and resumes polling", async ({ page }) => {
+  const data = await fixture(page);
+  const requests = () => data.requests.filter((r) => r.path === "/dns").length;
+  await page.goto("/#/traffic?view=dns");
+  const live = page.getByRole("switch", { name: "Live refresh", exact: true });
+  await expect(live).toBeChecked();
+  await expect.poll(requests).toBeGreaterThan(1);
+  await live.click();
+  await expect(live).not.toBeChecked();
+  const before = requests();
+  await page.waitForTimeout(2000); // Longer than the DNS refresh period.
+  expect(requests()).toBe(before);
+  await live.focus();
+  await page.keyboard.press("Space");
+  await expect(live).toBeChecked();
+  await expect.poll(requests).toBeGreaterThan(before);
+  await expect(page.getByRole("button", { name: "Freeze view", exact: true })).toHaveCount(0);
 });

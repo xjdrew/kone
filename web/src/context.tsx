@@ -4,12 +4,31 @@ import {
   useEffect,
   useCallback,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type SetStateAction,
 } from "react";
 import type { ToolTab } from "./tool-panel";
 import { initialTool, takeLaunchToken } from "./startup";
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueries,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  attachUndo,
+  beginStatus,
+  finishStatus,
+  failStatus,
+  recordNotice,
+  statusSnapshot,
+  subscribeStatus,
+  updateOperation,
+  updateStatus,
+} from "./status-history";
+import { recordError } from "./error-history";
 import { useTranslation } from "react-i18next";
 import { api } from "./api/endpoints";
 import { ApiError, clearSession, request, setSession, onSessionExpired } from "./api/client";
@@ -18,10 +37,10 @@ import { saveRequest } from "./domain";
 import { Button, ErrorNotice, Field } from "./components/ui";
 import type { Config, Credentials, Document, Operation, Rule, RuntimeState } from "./model";
 
-interface Toast {
+interface Feedback {
   key: string;
   details?: string;
-  undo?: () => Promise<void>;
+  target?: string;
 }
 interface ConsoleContext {
   state: RuntimeState;
@@ -36,8 +55,7 @@ interface ConsoleContext {
   diagnose: (target: string) => void;
   ruleDraft: Rule | null;
   setRuleDraft: (rule: Rule | null) => void;
-  toast: Toast | null;
-  notify: (toast: Toast | null) => void;
+  notify: (feedback: Feedback) => void;
   save: (
     base: Document,
     config: Config,
@@ -46,7 +64,7 @@ interface ConsoleContext {
   ) => Promise<Document>;
   saved: (base: Document, result: Document, allowUndo: boolean) => Promise<void>;
   operation: Operation | null;
-  track: (operation: Operation) => void;
+  track: (operation: Operation, authorizationExpected?: boolean) => void;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -168,14 +186,60 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
   const [tool, setTool] = useState<ConsoleContext["tool"]>(initialTool);
   const [diagnosticTarget, setTarget] = useState("");
   const [ruleDraft, setRuleDraft] = useState<Rule | null>(null);
-  const [toast, notify] = useState<Toast | null>(null);
-  const [tracked, track] = useState<Operation | null>(null);
+  function notify(value: Feedback) {
+    recordNotice(value.key, value.details, value.target);
+    if (["access.copyFailed", "api.request"].includes(value.key))
+      recordError(new ApiError("request", 0, { code: "request", details: value.details }), true);
+  }
+  const history = useSyncExternalStore(subscribeStatus, statusSnapshot);
+  useQueries({
+    queries: history
+      .filter((entry) => entry.operationId && ["running", "unknown"].includes(entry.status))
+      .map((entry) => ({
+        queryKey: ["status-operation", entry.operationId],
+        queryFn: async () => {
+          try {
+            const operation = await api.operation(entry.operationId!);
+            updateOperation(operation);
+            if (operation.status === "failed")
+              recordError(
+                new ApiError(operation.error_code ?? "request", 0, {
+                  code: operation.error_code ?? "request",
+                  details: operation.error,
+                }),
+                true,
+              );
+            if (["succeeded", "failed", "canceled"].includes(operation.status)) {
+              void client.invalidateQueries({ queryKey: ["state"] });
+              void client.invalidateQueries({ queryKey: ["config"] });
+              void client.invalidateQueries({ queryKey: ["health"] });
+            }
+            return operation;
+          } catch (error) {
+            updateStatus(entry.id, {
+              status: "unknown",
+              result: "common.uncertain",
+              ...(error instanceof ApiError && error.status === 404
+                ? { operationId: undefined }
+                : {}),
+            });
+            throw error;
+          }
+        },
+        enabled: !!session.data,
+        refetchInterval: 1000,
+      })),
+  });
+  const [tracked, setTracked] = useState<Operation | null>(null);
+  function track(operation: Operation, authorizationExpected = false) {
+    setTracked(operation);
+    const entry = statusSnapshot().find((item) => item.operationId === operation.id);
+    if (entry && authorizationExpected) updateStatus(entry.id, { authorizationExpected });
+  }
   const operationQuery = useQuery({
-    queryKey: ["operation", tracked?.id],
+    queryKey: ["status-operation", tracked?.id],
     queryFn: () => api.operation(tracked!.id),
-    enabled: !!tracked && !["succeeded", "failed", "canceled"].includes(tracked.status),
-    refetchInterval: (query) =>
-      ["succeeded", "failed", "canceled"].includes(query.state.data?.status ?? "") ? false : 500,
+    enabled: false,
   });
   const operation = operationQuery.data ?? tracked;
   async function refresh() {
@@ -208,7 +272,50 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
     credentials?: Record<string, Credentials>,
     inbound = base.inbound,
   ) {
-    const result = await api.save({ ...saveRequest(base, config, credentials), inbound });
+    const rulesChanged = JSON.stringify(base.config.rules) !== JSON.stringify(config.rules);
+    const outboundsChanged =
+      JSON.stringify(base.config.outbounds) !== JSON.stringify(config.outbounds);
+    function changedTargets<T extends { id: string }>(
+      before: T[],
+      after: T[],
+      label: (item: T) => string | undefined,
+    ) {
+      const old = new Map(before.map((item) => [item.id, JSON.stringify(item)]));
+      const current = new Set(after.map((item) => item.id));
+      return [
+        ...after.filter((item) => old.get(item.id) !== JSON.stringify(item)),
+        ...before.filter((item) => !current.has(item.id)),
+      ]
+        .map(label)
+        .filter(Boolean)
+        .slice(0, 5)
+        .join(", ");
+    }
+    const target = outboundsChanged
+      ? changedTargets(base.config.outbounds, config.outbounds, (item) => item.name)
+      : rulesChanged
+        ? changedTargets(base.config.rules, config.rules, (item) => item.pattern)
+        : undefined;
+    const result = await api.save(
+      { ...saveRequest(base, config, credentials), inbound },
+      {
+        key: outboundsChanged
+          ? "status.action.saveOutbounds"
+          : rulesChanged
+            ? "status.action.saveRules"
+            : JSON.stringify(base.config.dns) !== JSON.stringify(config.dns)
+              ? "status.action.saveResolvers"
+              : JSON.stringify(base.config.core) !== JSON.stringify(config.core) ||
+                  JSON.stringify(base.inbound) !== JSON.stringify(inbound)
+                ? "status.action.saveCapture"
+                : JSON.stringify(base.config.general) !== JSON.stringify(config.general)
+                  ? "status.action.saveLogging"
+                  : JSON.stringify(base.config.policy) !== JSON.stringify(config.policy)
+                    ? "status.action.saveSmart"
+                    : "status.action.saveConfig",
+        target,
+      },
+    );
     await saved(
       base,
       result,
@@ -219,25 +326,25 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
   async function saved(base: Document, result: Document, allowUndo: boolean) {
     client.setQueryData(["config"], result);
     await refresh();
-    notify({
-      key: result.apply_error
-        ? "common.savedNotApplied"
-        : result.applied
-          ? "common.applied"
-          : "common.savedPaused",
-      details: result.apply_error,
-      undo: !allowUndo
-        ? undefined
-        : async () => {
-            const current = await api.document();
-            if (current.version !== result.version) throw new ApiError("version_conflict", 409);
-            // Version precondition refuses to overwrite subsequent local or remote edits.
-            await api.save(saveRequest({ ...base, version: current.version }, base.config));
-            notify({ key: "common.saved" });
-            await refresh();
-          },
-    });
+    if (allowUndo)
+      attachUndo(async () => {
+        const id = beginStatus({ key: "status.action.undo" });
+        try {
+          const current = await api.document();
+          if (current.version !== result.version) throw new ApiError("version_conflict", 409);
+          const restored = await api.save(
+            saveRequest({ ...base, version: current.version }, base.config),
+            false,
+          );
+          finishStatus(id, restored);
+          await refresh();
+        } catch (error) {
+          failStatus(id, error instanceof ApiError ? error : new ApiError("request"));
+          throw error;
+        }
+      }, result.version);
   }
+
   async function logout() {
     await request("/session/logout", { method: "POST", body: {} });
     resetSession();
@@ -280,7 +387,6 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
         },
         ruleDraft,
         setRuleDraft,
-        toast,
         notify,
         save,
         saved,

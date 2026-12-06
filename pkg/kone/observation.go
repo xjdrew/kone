@@ -79,56 +79,73 @@ type FlowRecord struct {
 }
 
 type TrafficTotals struct {
-	Started         uint64  `json:"started"`
-	Active          uint64  `json:"active"`
-	Closed          uint64  `json:"closed"`
-	Failed          uint64  `json:"failed"`
-	Rejected        uint64  `json:"rejected"`
-	Canceled        uint64  `json:"canceled"`
-	Upload          uint64  `json:"upload"`
-	Download        uint64  `json:"download"`
-	UploadPackets   uint64  `json:"upload_packets"`
-	DownloadPackets uint64  `json:"download_packets"`
-	Bytes           uint64  `json:"bytes"`
-	UploadRate      float64 `json:"upload_rate"`
-	DownloadRate    float64 `json:"download_rate"`
+	ProxyActive       uint64  `json:"proxy_active"`
+	ProxyUploadRate   float64 `json:"proxy_upload_rate"`
+	ProxyDownloadRate float64 `json:"proxy_download_rate"`
+	Started           uint64  `json:"started"`
+	Active            uint64  `json:"active"`
+	Closed            uint64  `json:"closed"`
+	Failed            uint64  `json:"failed"`
+	Rejected          uint64  `json:"rejected"`
+	Canceled          uint64  `json:"canceled"`
+	Upload            uint64  `json:"upload"`
+	Download          uint64  `json:"download"`
+	UploadPackets     uint64  `json:"upload_packets"`
+	DownloadPackets   uint64  `json:"download_packets"`
+	Bytes             uint64  `json:"bytes"`
+	UploadRate        float64 `json:"upload_rate"`
+	DownloadRate      float64 `json:"download_rate"`
 }
 
 type TrafficQuery struct {
-	Protocol string    `json:"protocol,omitempty"`
-	Status   string    `json:"status,omitempty"`
-	Outbound string    `json:"outbound,omitempty"`
-	RuleID   string    `json:"rule_id,omitempty"`
-	Inbound  string    `json:"inbound,omitempty"`
-	Target   string    `json:"target,omitempty"`
-	Source   string    `json:"source,omitempty"`
-	Cursor   string    `json:"cursor,omitempty"`
-	Anchor   string    `json:"anchor,omitempty"`
-	Since    time.Time `json:"since,omitempty"`
-	Until    time.Time `json:"until,omitempty"`
-	Limit    int       `json:"limit,omitempty"`
-	PathIDs  []string  `json:"path_ids,omitempty"`
-	FlowIDs  []string  `json:"flow_ids,omitempty"`
+	ProxyOnly bool      `json:"proxy_only,omitempty"`
+	Protocol  string    `json:"protocol,omitempty"`
+	Status    string    `json:"status,omitempty"`
+	Outbound  string    `json:"outbound,omitempty"`
+	RuleID    string    `json:"rule_id,omitempty"`
+	Inbound   string    `json:"inbound,omitempty"`
+	Target    string    `json:"target,omitempty"`
+	Source    string    `json:"source,omitempty"`
+	Cursor    string    `json:"cursor,omitempty"`
+	Anchor    string    `json:"anchor,omitempty"`
+	Since     time.Time `json:"since,omitempty"`
+	Until     time.Time `json:"until,omitempty"`
+	Limit     int       `json:"limit,omitempty"`
+	PathIDs   []string  `json:"path_ids,omitempty"`
+	FlowIDs   []string  `json:"flow_ids,omitempty"`
 }
 
 type TrafficSnapshot struct {
-	Frozen           bool          `json:"frozen"`
-	SessionID        string        `json:"session_id"`
-	StartedAt        time.Time     `json:"started_at"`
-	Timestamp        time.Time     `json:"timestamp"`
-	Scope            string        `json:"scope"`
-	Totals           TrafficTotals `json:"totals"`
-	Records          []FlowRecord  `json:"records"`
-	Total            int           `json:"total"`
-	NextCursor       string        `json:"next_cursor,omitempty"`
-	Anchor           string        `json:"anchor"`
-	Capacity         int           `json:"capacity"`
-	RetentionSeconds int64         `json:"retention_seconds"`
-	DroppedDetails   uint64        `json:"dropped_details"`
-	Recording        bool          `json:"recording"`
-	Truncated        bool          `json:"truncated"`
-	AnchorExpired    bool          `json:"anchor_expired"`
+	Frozen           bool              `json:"frozen"`
+	SessionID        string            `json:"session_id"`
+	StartedAt        time.Time         `json:"started_at"`
+	Timestamp        time.Time         `json:"timestamp"`
+	Scope            string            `json:"scope"`
+	Totals           TrafficTotals     `json:"totals"`
+	Outbounds        []OutboundTraffic `json:"outbounds"`
+	ProxyActive      uint64            `json:"proxy_active"`
+	Records          []FlowRecord      `json:"records"`
+	Total            int               `json:"total"`
+	NextCursor       string            `json:"next_cursor,omitempty"`
+	Anchor           string            `json:"anchor"`
+	Capacity         int               `json:"capacity"`
+	RetentionSeconds int64             `json:"retention_seconds"`
+	DroppedDetails   uint64            `json:"dropped_details"`
+	Recording        bool              `json:"recording"`
+	Truncated        bool              `json:"truncated"`
+	AnchorExpired    bool              `json:"anchor_expired"`
 }
+
+// OutboundTraffic is independent of retained flow and graph history. It counts
+// business payload for one actual outbound during this capture run.
+type OutboundTraffic struct {
+	Name     string `json:"name"`
+	Upload   uint64 `json:"upload"`
+	Download uint64 `json:"download"`
+	Other    bool   `json:"other,omitempty"`
+}
+
+const maxTrafficOutbounds = 256
 
 type pathCounts struct {
 	Upload      uint64
@@ -138,6 +155,7 @@ type pathCounts struct {
 }
 
 type trafficBucket struct {
+	proxy     pathCounts
 	second    int64
 	counts    pathCounts
 	paths     map[string]pathCounts
@@ -146,22 +164,25 @@ type trafficBucket struct {
 }
 
 type TrafficObserver struct {
-	mu           sync.Mutex
-	now          func() time.Time
-	session      string
-	started      time.Time
-	frozenAt     time.Time
-	capacity     int
-	pathCapacity int
-	retention    time.Duration
-	recording    bool
-	sequence     uint64
-	records      map[string]*FlowRecord
-	order        []string
-	totals       TrafficTotals
-	dropped      uint64
-	paths        map[string]*SankeyPath
-	buckets      [61]trafficBucket
+	mu            sync.Mutex
+	now           func() time.Time
+	session       string
+	started       time.Time
+	frozenAt      time.Time
+	capacity      int
+	pathCapacity  int
+	retention     time.Duration
+	recording     bool
+	sequence      uint64
+	records       map[string]*FlowRecord
+	order         []string
+	totals        TrafficTotals
+	outbounds     map[string]*OutboundTraffic
+	otherOutbound *OutboundTraffic
+	proxyActive   uint64
+	dropped       uint64
+	paths         map[string]*SankeyPath
+	buckets       [61]trafficBucket
 }
 
 type ObservedFlow struct {
@@ -171,6 +192,8 @@ type ObservedFlow struct {
 	pathID         string
 	stage          string
 	transferFailed bool
+	outbound       *OutboundTraffic
+	proxied        bool
 }
 
 func randomSessionID() string {
@@ -203,7 +226,22 @@ func NewTrafficObserver(options ObservationOptions) *TrafficObserver {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	return &TrafficObserver{now: options.Now, session: randomSessionID(), started: options.Now(), capacity: options.Capacity, pathCapacity: options.PathCapacity, retention: options.Retention, recording: true, records: map[string]*FlowRecord{}, paths: map[string]*SankeyPath{}}
+	return &TrafficObserver{now: options.Now, session: randomSessionID(), started: options.Now(), capacity: options.Capacity, pathCapacity: options.PathCapacity, retention: options.Retention, recording: true, records: map[string]*FlowRecord{}, paths: map[string]*SankeyPath{}, outbounds: map[string]*OutboundTraffic{}}
+}
+
+func (o *TrafficObserver) outboundTraffic(name string) *OutboundTraffic {
+	if entry := o.outbounds[name]; entry != nil {
+		return entry
+	}
+	if name != "" && (name == BuiltinDirect || len(o.outbounds) < maxTrafficOutbounds) {
+		entry := &OutboundTraffic{Name: name}
+		o.outbounds[name] = entry
+		return entry
+	}
+	if o.otherOutbound == nil {
+		o.otherOutbound = &OutboundTraffic{Other: true}
+	}
+	return o.otherOutbound
 }
 
 func (one *One) SetTrafficObserver(observer *TrafficObserver) error {
@@ -309,8 +347,19 @@ func (f *ObservedFlow) Decision(decision RoutingDecision, effective, realDestina
 	o := f.observer
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !o.frozenAt.IsZero() {
+	if f.done.Load() || !o.frozenAt.IsZero() {
 		return
+	}
+	if connected {
+		proxied := effective != "" && effective != BuiltinDirect && effective != BuiltinReject
+		if proxied && !f.proxied {
+			addCounter(&o.proxyActive, 1)
+		}
+		if !proxied && f.proxied && o.proxyActive > 0 {
+			o.proxyActive--
+		}
+		f.proxied = proxied
+		f.outbound = o.outboundTraffic(effective)
 	}
 	if record := o.records[f.id]; record != nil && record.EndedAt == nil {
 		record.RuleID, record.RuleName, record.RuleSource, record.RuleOrder = decision.RuleID, decision.RuleName, decision.RuleSource, decision.RuleOrder
@@ -378,6 +427,11 @@ func (f *ObservedFlow) add(upload, download, uploadPackets, downloadPackets uint
 	addCounter(&o.totals.Download, download)
 	addCounter(&o.totals.UploadPackets, uploadPackets)
 	addCounter(&o.totals.DownloadPackets, downloadPackets)
+	if f.outbound == nil {
+		f.outbound = o.outboundTraffic("")
+	}
+	addCounter(&f.outbound.Upload, upload)
+	addCounter(&f.outbound.Download, download)
 	pathID := f.pathID
 	if record := o.records[f.id]; record != nil {
 		addCounter(&record.Upload, upload)
@@ -392,7 +446,11 @@ func (f *ObservedFlow) add(upload, download, uploadPackets, downloadPackets uint
 		o.countPath(f.id, pathID, 0, 0, 1, 0)
 	}
 	f.pathID = pathID
-	o.countPath(f.id, pathID, upload, download, 0, 0)
+	bucket := o.countPath(f.id, pathID, upload, download, 0, 0)
+	if f.proxied {
+		addCounter(&bucket.proxy.Upload, upload)
+		addCounter(&bucket.proxy.Download, download)
+	}
 }
 
 func (f *ObservedFlow) TransferError(err error) {
@@ -423,6 +481,9 @@ func (f *ObservedFlow) Finish(err error, stopping bool) {
 	}
 	if o.totals.Active > 0 {
 		o.totals.Active--
+	}
+	if f.proxied && o.proxyActive > 0 {
+		o.proxyActive--
 	}
 	status, kind := "closed", ""
 	if stopping || errors.Is(err, context.Canceled) {

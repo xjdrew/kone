@@ -147,20 +147,62 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
       data.state.saved_version = data.document.version;
       return respond(data.document);
     }
+    if (path === "/dns/status")
+      return respond({
+        available: true,
+        frozen: data.state.data_state !== "running",
+        status: {
+          fake_ip_domains: 3,
+          fake_ip_ownership_available: true,
+          fake_ip_pools: [
+            { prefix: "10.192.0.0/16", used: 2, capacity: 65533 },
+            { prefix: "fd00:10:192::/64", used: 2, capacity: 65533 },
+          ],
+          cache_entries: 4,
+          cache_limit: 1024,
+          history_entries: 6,
+          history_limit: 512,
+          retired_fake_ip_pools: ["10.193.0.0/16"],
+          retired_pool_status: [{ prefix: "10.193.0.0/16", used: 1, capacity: 65533 }],
+        },
+      });
     if (path === "/connection-health")
       return respond({ status: "running", auto_enabled: false, entries: [], total: 0, dropped: 0 });
-    if (path === "/smart")
-      return respond({
-        enabled: false,
-        status: "disabled",
-        suggestions: [],
-        attempts: 0,
-        dropped: 0,
-      });
-    if (path === "/traffic") return respond(trafficFixture());
-    if (path === "/flows") return respond(trafficFixture().traffic);
+    if (path === "/flows") {
+      const traffic = trafficFixture();
+      const status = url.searchParams.get("status");
+      if (status === "active-proxy")
+        traffic.records = traffic.records.filter(
+          (flow) =>
+            flow.status === "active" &&
+            flow.effective_outbound &&
+            !["direct", "reject"].includes(flow.effective_outbound),
+        );
+      if (status === "ended")
+        traffic.records = traffic.records.filter(
+          (flow) => !["active", "connecting"].includes(flow.status),
+        );
+      else if (status && status !== "active-proxy")
+        traffic.records = traffic.records.filter((flow) => flow.status === status);
+      if (url.searchParams.get("proxy_only") === "true")
+        traffic.records = traffic.records.filter(
+          (flow) =>
+            !["direct", "reject", ""].includes(
+              flow.effective_outbound || flow.attempted_outbound || flow.expected_outbound,
+            ),
+        );
+      const outbound = url.searchParams.get("outbound");
+      if (outbound)
+        traffic.records = traffic.records.filter(
+          (flow) =>
+            (flow.effective_outbound || flow.attempted_outbound || flow.expected_outbound) ===
+            outbound,
+        );
+      traffic.total = traffic.records.length;
+      return respond(traffic);
+    }
     if (path.startsWith("/flows/"))
-      return respond(trafficFixture().traffic.records.find((flow) => path.endsWith(flow.id)));
+      return respond(trafficFixture().records.find((flow) => path.endsWith(flow.id)));
     if (path === "/rules/target") {
       const host = url.searchParams.get("target") ?? "";
       const roots: Record<string, string> = {

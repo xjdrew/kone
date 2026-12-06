@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { useConsole, useWorkspaceState } from "../context";
 import { api } from "../api/endpoints";
 import { request } from "../api/client";
-import { addPreciseRule, saveRequest } from "../domain";
+import { addPreciseRule } from "../domain";
 import {
   Button,
   Field,
@@ -82,7 +82,6 @@ export function PolicyView() {
       <header className="viewHeader">
         <div>
           <h1>{t("policy.title")}</h1>
-          <p>{t("policy.subtitle")}</p>
         </div>
         <div className="actions">
           <span className="pill">{t(`policy.${policy.data?.mode ?? "custom"}`)}</span>
@@ -204,24 +203,8 @@ function PolicyEditor({
       if (!plan) setPlan(await api.policyPreview(draft));
       else {
         const result = await api.policyApply(draft);
-        await context.refresh();
-        context.notify({
-          key: result.apply_error
-            ? "common.savedNotApplied"
-            : result.applied
-              ? "common.applied"
-              : "common.savedPaused",
-          details: result.apply_error,
-          undo: baseDocument
-            ? async () => {
-                await api.save(
-                  saveRequest({ ...baseDocument, version: result.version }, baseDocument.config),
-                );
-                await context.refresh();
-                context.notify({ key: "common.saved" });
-              }
-            : undefined,
-        });
+        if (baseDocument) await context.saved(baseDocument, result, true);
+        else await context.refresh();
         onClose();
       }
     } catch (caught) {

@@ -242,20 +242,6 @@ kbd {
   background: var(--selected);
   color: var(--accent);
 }
-.runtimeStrip {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 30px;
-  padding: 0 18px;
-  font-size: 11px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  flex: none;
-}
-.runtimeStrip a {
-  color: var(--text);
-}
 .rates {
   margin-inline-start: auto;
   display: flex;
@@ -290,44 +276,10 @@ kbd {
   color: var(--accent);
 }
 .toolTabs {
+  flex: none;
+  white-space: nowrap;
   display: flex;
   gap: 10px;
-}
-.privacyLabel {
-  margin-inline-start: auto;
-  color: var(--muted);
-}
-.operation {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.toast {
-  flex: none;
-  width: 100%;
-  padding: 8px 14px;
-  background: var(--raised);
-  border-top: 1px solid var(--line);
-  border-inline-start: 3px solid var(--accent);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.toast > div {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.toast details {
-  max-height: 160px;
-  overflow: auto;
-}
-.toast button {
-  flex: none;
-}
-.toast pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .auth {
   min-height: 100dvh;
@@ -622,7 +574,7 @@ kbd {
     display: none;
   }
   .workspaceNav {
-    gap: 24px;
+    gap: clamp(12px, 4vw, 24px);
     order: 3;
     flex-basis: 100%;
     min-height: 38px;
@@ -633,19 +585,23 @@ kbd {
   }
   .topActions {
     gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-end;
   }
   .topActions > span {
     display: none;
   }
+  .topActions .rates {
+    display: flex;
+    gap: 0;
+  }
+  .rates > span:not(.activeCount) {
+    display: none;
+  }
   .topActions kbd {
     font-size: 10px;
-  }
-  .runtimeStrip {
-    padding: 0 12px;
-  }
-  .scopeLabel,
-  .privacyLabel {
-    display: none;
   }
   .viewHeader {
     padding: 14px 12px 8px;
@@ -696,16 +652,8 @@ kbd {
   .tableFoot {
     padding: 8px 12px;
   }
-  .toast {
-    padding: 8px 12px;
-    gap: 8px;
-  }
   .statusbar {
     gap: 8px;
-  }
-  .operation {
-    overflow: hidden;
-    white-space: nowrap;
   }
   .topActions > button:first-child {
     display: none;
@@ -757,7 +705,7 @@ select {
   position: fixed;
   z-index: 120;
   right: 16px;
-  bottom: 40px;
+  bottom: calc(var(--statusbar-height, 36px) + 10px);
   width: min(440px, calc(100vw - 32px));
   max-height: 45dvh;
   overflow: auto;
@@ -769,34 +717,10 @@ select {
 .errorToast .actions {
   margin-top: 10px;
 }
-.errorEntries {
-  overflow: auto;
-  padding: 0 16px;
-}
-.errorEntries article {
-  border-bottom: 1px solid var(--line);
-  padding: 10px 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px;
-}
-.errorEntries details,
-.errorEntries p {
-  flex-basis: 100%;
-}
-.errorEntries pre,
 .errorToast pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-
-.errorToast,
-.notifications {
+.errorToast {
   font-size: var(--font-body);
-}
-.pathFilters > summary {
-  padding: 6px 22px;
-  color: var(--muted);
-  border-bottom: 1px solid var(--line);
 }

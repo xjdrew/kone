@@ -1,6 +1,6 @@
 import { newID } from "./browser";
 import { matchingTargetRules, type RuleMatch } from "./target-rule";
-import type { Flow, Rule, Document, SaveRequest, Config, Credentials, SankeyPath } from "./model";
+import type { Flow, Rule, Document, SaveRequest, Config, Credentials } from "./model";
 
 let formattingLocale = "en";
 export function setFormattingLocale(locale: string) {
@@ -148,14 +148,4 @@ export function renamedOutbound(config: Config, oldName: string, newName: string
     rule.outbound === oldName ? { ...rule, outbound: newName } : rule,
   );
   return next;
-}
-
-export function pathDrill(paths: SankeyPath[], anchor: string) {
-  return {
-    anchor,
-    path_ids: [...new Set(paths.flatMap((path) => path.filter.path_ids || [path.id]))].join(","),
-    flow_ids: [...new Set(paths.flatMap((path) => path.filter.flow_ids || []))].join(","),
-    window_start: paths[0]?.filter.since,
-    window_end: paths[0]?.filter.until,
-  };
 }

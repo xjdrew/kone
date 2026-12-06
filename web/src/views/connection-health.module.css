@@ -88,10 +88,6 @@
 .heading h2 {
   margin-inline-end: auto;
 }
-.runtime {
-  color: var(--muted);
-  font-size: var(--font-small);
-}
 .heading > details {
   position: relative;
 }
@@ -134,52 +130,37 @@
   }
 }
 
-.ruleRow > td[colspan] {
-  padding: 0 12px 12px 22px;
-}
-.ruleEditor {
-  border: 0;
-  margin: 0;
+.outboundMenu {
+  width: min(360px, calc(100vw - 16px));
   min-width: 0;
-  border-inline-start: 2px solid var(--accent);
-  background: var(--bg);
-  padding: 10px 14px;
-  max-width: 780px;
-}
-.ruleEditor header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.ruleFields {
-  display: grid;
-  grid-template-columns: minmax(170px, 1fr) minmax(200px, 2fr);
-  gap: 10px;
-  margin-block: 8px;
-}
-.ruleScope {
-  color: var(--muted);
-  font-size: var(--font-small);
-  margin: 5px 0;
   overflow-wrap: anywhere;
 }
-.ruleOutbounds {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
+.ruleSummary {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
 }
-.ruleOutbounds > span {
-  color: var(--muted);
+.ruleSummary strong {
+  display: block;
+}
+.ruleSummary p {
   font-size: var(--font-small);
+  color: var(--muted);
+  margin: 6px 0 0;
 }
-@media (max-width: 767px) {
-  .ruleRow > td[colspan] {
-    padding-inline: 12px;
-  }
-  .ruleFields {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.ruleFields {
+  margin: 10px 0;
+}
+.ruleFields > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 8px;
+  margin-block: 4px;
+}
+.ruleFields dt {
+  color: var(--muted);
+}
+.ruleFields dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }

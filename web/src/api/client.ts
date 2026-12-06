@@ -2,6 +2,14 @@ import { clearErrors, recordError } from "../error-history";
 import { newID } from "../browser";
 import { clearResponseContext, recordResponseContext } from "../script-errors";
 import type { Notice } from "../model";
+import {
+  beginStatus,
+  finishStatus,
+  failStatus,
+  requestActivity,
+  resetStatus,
+  type Activity,
+} from "../status-history";
 
 export class ApiError extends Error {
   constructor(
@@ -24,6 +32,7 @@ export function onSessionExpired(handler: () => void) {
 }
 export function clearSession() {
   clearErrors();
+  resetStatus();
   clearResponseContext();
   csrf = "";
   epoch++;
@@ -46,10 +55,16 @@ export async function request<T>(
     requestId?: string;
     timeout?: number;
     headers?: Record<string, string>;
+    activity?: Activity | false;
   } = {},
 ): Promise<T> {
   const started = epoch;
   const method = options.method ?? "GET";
+  const activity =
+    options.activity === false
+      ? undefined
+      : (options.activity ?? requestActivity(path, method, options.body));
+  const activityId = activity ? beginStatus(activity) : undefined;
   const controller = new AbortController();
   const abort = () => controller.abort();
   options.signal?.addEventListener("abort", abort, { once: true });
@@ -115,6 +130,7 @@ export async function request<T>(
     }
     if (typeof data === "object" && data !== null && "csrf_token" in data)
       setSession(data as { csrf_token: string });
+    if (activityId) finishStatus(activityId, data);
     return data as T;
   } catch (error) {
     if (started !== epoch) throw new ApiError("session_changed");
@@ -124,7 +140,8 @@ export async function request<T>(
         : controller.signal.aborted
           ? new ApiError("timeout", 0, { code: "timeout" }, method !== "GET")
           : new ApiError("offline", 0, { code: "offline" }, method !== "GET");
-    if (!options.signal?.aborted) recordError(failure);
+    if (activityId) failStatus(activityId, failure);
+    if (!options.signal?.aborted) recordError(failure, !!activityId);
     throw failure;
   } finally {
     clearTimeout(timer);

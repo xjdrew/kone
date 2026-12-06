@@ -1,5 +1,6 @@
+// oxlint-disable jsx-a11y/prefer-tag-over-role -- A focusable ARIA splitter is an interactive separator, unlike a decorative hr.
 import { toolTabs, type ToolTab } from "../tool-panel";
-import { Notifications, NotificationCount } from "../components/error-history";
+import { StatusHistory, StatusCount } from "../components/status-history";
 import { DiagnosticTarget } from "../components/diagnostic-target";
 import {
   diagnosticElapsed,
@@ -37,6 +38,56 @@ export function Tools() {
   const panel = useRef<HTMLElement>(null);
   const origin = useRef<HTMLElement | null>(null);
   const initialTab = useRef(tool);
+  const drag = useRef<{ y: number; height: number } | null>(null);
+  const [available, setAvailable] = useState(600);
+  const [height, setHeight] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("kone.tools.height"));
+      return saved >= 120 && saved <= 2000 ? saved : 320;
+    } catch {
+      return 320;
+    }
+  });
+  const maximum = Math.max(80, available - 120);
+  const minimum = Math.min(180, maximum);
+  const actualHeight = Math.round(Math.min(maximum, Math.max(minimum, height)));
+  function resize(next: number) {
+    const value = Math.round(Math.min(maximum, Math.max(minimum, next)));
+    setHeight(value);
+    try {
+      localStorage.setItem("kone.tools.height", String(value));
+    } catch {
+      /* Resizing remains available. */
+    }
+  }
+  useEffect(() => {
+    const main = document.querySelector("main");
+    const container = panel.current?.parentElement;
+    if (!main || !container) return;
+    const measure = () => {
+      const chrome = Array.from(container.children).filter(
+        (child) =>
+          child !== main &&
+          child !== panel.current &&
+          !["absolute", "fixed"].includes(getComputedStyle(child).position),
+      );
+      setAvailable(
+        Math.max(
+          0,
+          container.clientHeight -
+            chrome.reduce((sum, child) => sum + child.getBoundingClientRect().height, 0),
+        ),
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    observer.observe(main);
+    Array.from(container.children).forEach((child) => {
+      if (child !== panel.current && child !== main) observer.observe(child);
+    });
+    measure();
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     origin.current =
       document.activeElement !== document.body
@@ -50,12 +101,65 @@ export function Tools() {
     panel.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
   }, [tool]);
   const content = {
-    notifications: <Notifications />,
+    status: <StatusHistory />,
     diagnostics: <Diagnostics />,
     logs: <Logs />,
   } satisfies Record<ToolTab, ReactNode>;
   return (
-    <section ref={panel} id="tool-panel" className={styles.tools} aria-label={t("tools.title")}>
+    <section
+      ref={panel}
+      id="tool-panel"
+      className={styles.tools}
+      style={{ height: actualHeight }}
+      aria-label={t("tools.title")}
+    >
+      {/* A focusable ARIA window splitter needs pointer and keyboard handlers. */}
+      <div
+        role="separator"
+        className={styles.resize}
+        tabIndex={0}
+        aria-orientation="horizontal"
+        aria-label={t("tools.resize")}
+        aria-controls="tool-panel"
+        aria-valuemin={minimum}
+        aria-valuemax={maximum}
+        aria-valuenow={actualHeight}
+        aria-valuetext={t("tools.height", { height: actualHeight })}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          drag.current = { y: event.clientY, height: actualHeight };
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.currentTarget.focus();
+        }}
+        onPointerMove={(event) => {
+          if (drag.current) resize(drag.current.height + drag.current.y - event.clientY);
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+        }}
+        onKeyDown={(event) => {
+          const next =
+            event.key === "ArrowUp"
+              ? actualHeight + 20
+              : event.key === "ArrowDown"
+                ? actualHeight - 20
+                : event.key === "Home"
+                  ? minimum
+                  : event.key === "End"
+                    ? maximum
+                    : null;
+          if (next !== null) {
+            event.preventDefault();
+            resize(next);
+          }
+        }}
+      />
       <header>
         <div role="tablist" aria-label={t("tools.title")}>
           {toolTabs.map((tab, index) => (
@@ -84,7 +188,7 @@ export function Tools() {
                 }
               }}
             >
-              {t(`nav.${tab}`)} {tab === "notifications" && <NotificationCount />}
+              {t(`nav.${tab}`)} {tab === "status" && <StatusCount />}
             </button>
           ))}
         </div>

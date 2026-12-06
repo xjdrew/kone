@@ -1,22 +1,56 @@
 .tools {
-  position: fixed;
-  z-index: 40;
-  inset-inline: 12px;
-  bottom: calc(var(--statusbar-height, 36px) + 10px);
-  height: min(460px, 55dvh);
-  min-height: min(260px, calc(100dvh - 100px));
-  max-height: calc(100dvh - var(--statusbar-height, 36px) - 70px);
-  border: 1px solid var(--muted);
-  border-radius: 8px;
+  flex: none;
+  min-height: 0;
   background: var(--surface);
-  box-shadow:
-    0 16px 48px #0008,
-    0 0 0 1px #0003;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-top: 1px solid var(--line);
+}
+.resize {
+  margin: 0;
+  border: 0;
+  height: 7px;
+  flex: none;
+  cursor: row-resize;
+  touch-action: none;
+  position: relative;
+}
+.resize::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 2px;
+  height: 2px;
+  background: transparent;
+}
+.resize::before {
+  content: "";
+  position: absolute;
+  width: 32px;
+  height: 2px;
+  left: calc(50% - 16px);
+  top: 2px;
+  background: var(--muted);
+}
+.resize:hover::after,
+.resize:focus-visible::after {
+  background: var(--accent);
+}
+.resize:focus-visible {
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .resize {
+    height: 12px;
+  }
+  .resize::before,
+  .resize::after {
+    top: 5px;
+  }
 }
 .tools > header {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -317,11 +351,6 @@
   padding: 8px 12px;
 }
 @media (max-width: 760px) {
-  .tools {
-    inset-inline: 6px;
-    height: 64dvh;
-    bottom: calc(var(--statusbar-height, 40px) + 6px);
-  }
   .diagnostics {
     flex-direction: column;
   }

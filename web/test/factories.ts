@@ -1,4 +1,4 @@
-import type { Config, Document, Flow, RuntimeState, Sankey, TrafficResponse } from "../src/model";
+import type { Config, Document, Flow, RuntimeState, Traffic } from "../src/model";
 
 export function configuration(): Config {
   return {
@@ -107,50 +107,7 @@ export function flowFixture(override: Partial<Flow> = {}): Flow {
     ...override,
   };
 }
-export function graphFixture(): Sankey {
-  return {
-    frozen: false,
-    timestamp: "2026-11-07T09:30:00Z",
-    metric: "total",
-    total: 100,
-    nodes: [
-      { id: "in", label: "TUN", kind: "inbound", column: 0 },
-      { id: "rule", label: "DOMAIN-SUFFIX google.com", kind: "rule", column: 1 },
-      { id: "out", label: "Local HTTP", kind: "outbound", column: 2 },
-      { id: "target", label: "www.google.com", kind: "target", column: 3 },
-    ],
-    links: [
-      { id: "l1", source: "in", target: "rule", value: 100, path_ids: ["path-1"] },
-      { id: "l2", source: "rule", target: "out", value: 100, path_ids: ["path-1"] },
-      { id: "l3", source: "out", target: "target", value: 100, path_ids: ["path-1"] },
-    ],
-    paths: [
-      {
-        id: "path-1",
-        inbound: "TUN",
-        rule_id: "rule-google",
-        rule_name: "DOMAIN-SUFFIX google.com",
-        effective_outbound: "Local HTTP",
-        target: "www.google.com",
-        value: 100,
-        connections: 1,
-        failures: 0,
-        other: false,
-        filter: {
-          anchor: "anchor-1",
-          path_ids: ["path-1"],
-          flow_ids: ["flow-1"],
-          since: "2026-11-07T09:29:59Z",
-          until: "2026-11-07T09:30:00Z",
-        },
-      },
-    ],
-    anchor: "anchor-1",
-    truncated: false,
-    anchor_expired: false,
-  };
-}
-export function trafficFixture(): TrafficResponse {
+export function trafficFixture(): Traffic {
   const records = [
     flowFixture(),
     flowFixture({
@@ -170,31 +127,31 @@ export function trafficFixture(): TrafficResponse {
     }),
   ];
   return {
-    traffic: {
-      frozen: false,
-      session_id: "run-1",
-      timestamp: "2026-11-07T09:30:00Z",
-      totals: {
-        started: 2,
-        active: 1,
-        closed: 0,
-        failed: 1,
-        rejected: 0,
-        canceled: 0,
-        upload: 20480,
-        download: 1048576,
-        bytes: 1069056,
-        upload_rate: 1536,
-        download_rate: 245760,
-      },
-      records,
-      total: 2,
-      anchor: "anchor-1",
-      capacity: 2048,
-      dropped_details: 0,
-      truncated: false,
-      anchor_expired: false,
+    frozen: false,
+    session_id: "run-1",
+    timestamp: "2026-11-07T09:30:00Z",
+    totals: {
+      started: 2,
+      active: 1,
+      closed: 0,
+      failed: 1,
+      rejected: 0,
+      canceled: 0,
+      upload: 20480,
+      download: 1048576,
+      bytes: 1069056,
+      upload_rate: 1536,
+      download_rate: 245760,
     },
-    sankey: graphFixture(),
+    outbounds: [{ name: "Local HTTP", upload: 20480, download: 1048576 }],
+    proxy_active: 1,
+    started_at: "2026-11-07T09:00:00Z",
+    records,
+    total: 2,
+    anchor: "anchor-1",
+    capacity: 2048,
+    dropped_details: 0,
+    truncated: false,
+    anchor_expired: false,
   };
 }

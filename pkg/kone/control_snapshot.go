@@ -18,6 +18,9 @@ func (observer *TrafficObserver) Data(query TrafficQuery, options SankeyOptions)
 	observer.mu.Lock()
 	defer observer.mu.Unlock()
 	now := observer.now()
+	if options.Metric == "none" {
+		return observer.snapshotLocked(query, now), SankeySnapshot{}
+	}
 	return observer.snapshotLocked(query, now), observer.sankeyLocked(query, options, now)
 }
 

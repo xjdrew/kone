@@ -52,3 +52,26 @@ func TestHealthLedgerDoesNotHideStorageFailureOrCorruption(t *testing.T) {
 	_, total := ledger.Snapshot(0, 20)
 	require.Zero(t, total)
 }
+
+func TestHealthLedgerKeepsPartialFailureInHistoryAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "health.json")
+	ledger, err := OpenHealthLedger(path)
+	require.NoError(t, err)
+	failure := HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now().UTC()}
+	pending, err := ledger.observe("service.example", "", "business_failed", failure, "observed")
+	require.NoError(t, err)
+	ledger, err = OpenHealthLedger(path)
+	require.NoError(t, err)
+	_, total := ledger.Filtered(0, 100, "attention", "")
+	require.Zero(t, total, "an individual failure is not a confirmed unreachable target")
+	working := HealthResult{Protocol: "tcp", Port: 443, Source: "probe", Status: "reachable", Time: time.Now().UTC()}
+	require.NoError(t, ledger.Refresh("service.example", "", []HealthResult{working}, "reachable"))
+	require.NoError(t, ledger.Resolve("service.example", "", pending.Generation, "reachable", time.Now()))
+	ledger, err = OpenHealthLedger(path)
+	require.NoError(t, err)
+	rows, total := ledger.Filtered(0, 100, "history", "")
+	require.Equal(t, 1, total)
+	require.Equal(t, "reachable", rows[0].Resolution)
+	require.Contains(t, rows[0].Results, failure)
+	require.Contains(t, rows[0].Results, working)
+}

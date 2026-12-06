@@ -171,6 +171,7 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		state := c.State()
 		c.mu.Lock()
 		observer := c.observer
+		source := c.dataSource
 		c.mu.Unlock()
 		value := map[string]any{"state": state.State, "control_state": state.ControlState, "data_state": state.DataState, "host": state.Host, "role": session.Role, "remote_session": session.Remote, "local_access": session.Local, "password_configured": c.passwordConfigured(), "capabilities": state.Capabilities, "version": state.Version, "saved_version": state.SavedVersion, "running_version": state.RunningVersion, "confirmed_version": state.ConfirmedVersion, "last_error": state.LastError, "config_error": state.ConfigError, "scope": state.Scope, "time": state.Time, "session_id": session.ID, "csrf_token": session.csrf, "capture_locked": state.CaptureLocked}
 		if session.Local {
@@ -178,10 +179,19 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		}
 		if observer != nil {
 			totals := observer.Totals()
+			available := true
+			if source != nil {
+				traffic, _, err := source.TrafficData(kone.TrafficQuery{Limit: 1}, kone.SankeyOptions{Metric: "none"})
+				available = err == nil
+				totals = traffic.Totals
+			}
 			if state.DataState != "running" {
 				totals.UploadRate, totals.DownloadRate = 0, 0
+				totals.ProxyUploadRate, totals.ProxyDownloadRate = 0, 0
 			}
-			value["totals"] = totals
+			if available {
+				value["totals"] = totals
+			}
 		}
 		writeJSON(w, 200, value)
 	case path == "readiness" && r.Method == http.MethodGet:
@@ -339,6 +349,7 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 				return
 			}
 			traffic.Records = jsonArray(traffic.Records)
+			traffic.Outbounds = jsonArray(traffic.Outbounds)
 			sankey.Nodes = jsonArray(sankey.Nodes)
 			sankey.Links = jsonArray(sankey.Links)
 			sankey.Paths = jsonArray(sankey.Paths)
@@ -352,12 +363,13 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		source := c.dataSource
 		c.mu.Unlock()
 		if source != nil {
-			traffic, _, err := source.TrafficData(trafficQuery(r), kone.SankeyOptions{Window: time.Second, Metric: "total", Limit: 24})
+			traffic, _, err := source.TrafficData(trafficQuery(r), kone.SankeyOptions{Metric: "none"})
 			if err != nil {
 				apiError(w, 503, "data_unavailable", "Capture statistics are unavailable")
 				return
 			}
 			traffic.Records = jsonArray(traffic.Records)
+			traffic.Outbounds = jsonArray(traffic.Outbounds)
 			writeJSON(w, 200, traffic)
 			return
 		}
@@ -386,6 +398,21 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		c.connectionHealthRoute(w, r)
 	case path == "smart" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
 		c.smartRoute(w, r)
+	case path == "dns/status" && r.Method == http.MethodGet:
+		c.mu.Lock()
+		source, frozen := c.dataSource, c.state != "running"
+		c.mu.Unlock()
+		if source == nil {
+			writeJSON(w, 200, map[string]any{"available": false, "frozen": frozen})
+			return
+		}
+		status, _, err := source.DNSData()
+		if err != nil {
+			apiError(w, 503, "data_unavailable", "DNS status is unavailable")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"available": true, "frozen": frozen, "status": status})
+
 	case path == "dns" && r.Method == http.MethodGet:
 		c.mu.Lock()
 		source := c.dataSource
@@ -572,7 +599,7 @@ func trafficQuery(r *http.Request) kone.TrafficQuery {
 	}
 	since, _ := time.Parse(time.RFC3339Nano, q.Get("since"))
 	until, _ := time.Parse(time.RFC3339Nano, q.Get("until"))
-	return kone.TrafficQuery{Protocol: q.Get("protocol"), Status: q.Get("status"), Outbound: q.Get("outbound"), RuleID: q.Get("rule_id"), Inbound: q.Get("inbound"), Target: q.Get("target"), Source: q.Get("source"), Cursor: q.Get("cursor"), Anchor: q.Get("anchor"), Since: since, Until: until, Limit: limit, PathIDs: strings.FieldsFunc(q.Get("path_ids"), func(r rune) bool { return r == ',' }), FlowIDs: strings.FieldsFunc(q.Get("flow_ids"), func(r rune) bool { return r == ',' })}
+	return kone.TrafficQuery{ProxyOnly: q.Get("proxy_only") == "true", Protocol: q.Get("protocol"), Status: q.Get("status"), Outbound: q.Get("outbound"), RuleID: q.Get("rule_id"), Inbound: q.Get("inbound"), Target: q.Get("target"), Source: q.Get("source"), Cursor: q.Get("cursor"), Anchor: q.Get("anchor"), Since: since, Until: until, Limit: limit, PathIDs: strings.FieldsFunc(q.Get("path_ids"), func(r rune) bool { return r == ',' }), FlowIDs: strings.FieldsFunc(q.Get("flow_ids"), func(r rune) bool { return r == ',' })}
 }
 
 func (c *Controller) Serve(ctx context.Context, address string, ready func(string)) error {

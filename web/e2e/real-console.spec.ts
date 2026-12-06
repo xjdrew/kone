@@ -27,7 +27,7 @@ test("@real management credentials, policy edits and process restart remain capt
   });
   try {
     await page.goto(manager.url.origin + "/");
-    await expect(page.getByRole("heading", { name: "Network overview" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Connections" })).toBeVisible();
     await expect(page.getByRole("switch", { name: "Enable proxy" })).toBeEnabled();
     await page.getByRole("link", { name: "Proxy rules", exact: true }).click();
     await page.getByRole("link", { name: "Outbounds", exact: true }).click();
@@ -113,6 +113,25 @@ test("@real management credentials, policy edits and process restart remain capt
       checkTarget: "example.com:80",
     });
     expect(saved.url).toContain("127.0.0.1:80");
+    await page
+      .locator("footer")
+      .getByRole("button", { name: /^Status/ })
+      .click();
+    const statusPanel = page.getByRole("region", { name: "Tools", exact: true });
+    await expect(statusPanel).toContainText("Save proxy rules");
+    await expect(statusPanel).toContainText("149.154.167.50/32");
+    const history = await page.evaluate(
+      () => sessionStorage.getItem("kone.status-history.v1") ?? "",
+    );
+    for (const secret of [
+      "fixture-proxy-password",
+      "fixture-management-password",
+      "fixture-user",
+      "csrf_token",
+      "credential_action",
+    ])
+      expect(history).not.toContain(secret);
+    await page.keyboard.press("Escape");
     await assertNoCaptureJournal(directory);
     await manager.stop();
     manager = await startManager(binary, directory);
