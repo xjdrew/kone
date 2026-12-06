@@ -1,0 +1,20 @@
+{
+  "base-core.txt": "c2ead6514c040704a4d289095d2422a0264fd252cd1cfffca179633a2dfdd445",
+  "document-benchmark.go.txt": "59084ab8ed58c1c8aeef4e0b63ba93eb59f54ce76210a0151a12c6e21efb7f14",
+  "candidate-document.txt": "bc05a963cce13c3b1a8a8c22a64f0221240c24be2d2ea1c6b6dc71878a3b37c1",
+  "candidate-geoip-startup.txt": "de5f5234a8f620d0993c075d21404d74fe4d33479d2985c17adb5c4f08c07bec",
+  "candidate-core.txt": "794359a66d85f2971096308a891d58335cee8a238ada37187f7dadfbe9c88a98",
+  "base-toolchain.txt": "9f7a71461b205416dcee49f53d80f96110fe47d81a5fc5ab7a925c7267cf6920",
+  "candidate-profile.txt": "8ca6219e6e878732f5421c15fb6d596b0711c2f168f4bbee4933cb98fed7be83",
+  "base-geoip-startup.txt": "86160a1059c8954e9fd14a627bb905d8fb029f57814929cb971f6e093cb853d0",
+  "base-geoip.txt": "9050b1defcb3b685f5ba7ebdd0af0655e6d92ba9e99a454d9dd823ef97e8f90d",
+  "base-environment.json": "219c5dfbcb4880a7e022e77b3d04be7b156ee54e2c8a9fc4c281d219d221fc72",
+  "candidate-extra.go.txt": "c2c9ad29bee766679cfce9a713e0deb66c917f0c99fd52bd357c633abaeed862",
+  "base-extra.go.txt": "1e740d34a6a7f8c44780ac9ec28a492376f54f8faad7df033fd2e662880923a4",
+  "base-document.txt": "2157e4cf2037cdcf66c3142e33668247ad89351721f6bf77ba9d1fa7ac68eb03",
+  "candidate-toolchain.txt": "9f7a71461b205416dcee49f53d80f96110fe47d81a5fc5ab7a925c7267cf6920",
+  "base-extra.txt": "d12c8c5dd1f9bb0e353d37b5fdbbcc40cf154a8c833a6b8dc27cee8e9c115308",
+  "base-profile.txt": "72a28e269f7a0282db9e18bd3e046737d43bc10b13b1e1b1251431e73b684714",
+  "candidate-geoip.txt": "f6a56ef2789c72d948218c4970c4edbcb973c9bea2bb4729571bc70fcb512a86",
+  "candidate-environment.json": "7fd4a3387d1083558b6f4ab7d0778bb2dfda2d0773d67886bdbf2552ee412229"
+}

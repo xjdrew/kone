@@ -64,6 +64,7 @@ type="FINAL"
 outbound="Fixture"
 `, os.Getpid(), stack)))
 	require.NoError(t, err)
+	cfg.DNS.Servers = []string{routingDNSFixture(t)}
 	return cfg
 }
 

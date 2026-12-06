@@ -220,11 +220,11 @@ func readDNSSystemContext() (DNSSystemContext, error) {
 	return readDNSSystemContextFor(runtime.GOOS, readPlatformDNSConfig(), readDNSCommand, readDarwinDNSStore)
 }
 
-func readDNSSystemContextFor(platform string, base *dnsconfig.DnsConfig, read func(context.Context, string, ...string) ([]byte, error), readStore func(context.Context, string) ([]byte, error)) (DNSSystemContext, error) {
+func readDNSSystemContextFor(platform string, base *dnsconfig.Config, read func(context.Context, string, ...string) ([]byte, error), readStore func(context.Context, string) ([]byte, error)) (DNSSystemContext, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	if base == nil {
-		base = &dnsconfig.DnsConfig{}
+		base = &dnsconfig.Config{}
 	}
 	observed := DNSSystemContext{Source: platform, SearchDomains: append([]string(nil), base.Search...), UseTCP: base.UseTCP}
 	switch platform {

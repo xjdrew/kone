@@ -117,7 +117,7 @@ func TestSystemPerformanceBaseline(t *testing.T) {
 	tcpAddress, udpAddress := nativePerformanceEcho(t, ctx)
 	cfg.DNS.Servers = []string{nativePerformanceDNS(t)}
 	cfg.Outbounds = []kone.OutboundConfig{{Name: "prepare-mapping", URL: "http://" + tcpAddress}}
-	cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "native-performance.example", Outbound: "prepare-mapping"}, {Schema: "FINAL", Outbound: kone.BuiltinDirect}}
+	cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "native-performance.example", Protocol: "tcp", Outbound: "prepare-mapping"}, {Schema: "FINAL", Outbound: kone.BuiltinDirect}}
 	one, stop, done := systemStart(t, cfg)
 	query := new(dns.Msg)
 	query.SetQuestion("native-performance.example.", dns.TypeA)

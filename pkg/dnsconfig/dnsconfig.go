@@ -4,32 +4,15 @@
 
 package dnsconfig
 
-import (
-	"time"
-)
-
-var (
-	defaultNS = []string{"127.0.0.1:53", "[::1]:53"}
-)
-
-type DnsConfig struct {
-	Servers    []string      // server addresses (in host:port form) to use
-	Search     []string      // rooted suffixes to append to local name
-	Ndots      int           // number of dots in name to trigger absolute lookup
-	Timeout    time.Duration // wait before giving up on a query, including retries
-	Attempts   int           // lost packets before giving up on server
-	Rotate     bool          // round robin among servers
-	UnknownOpt bool          // anything unknown was encountered
-	Lookup     []string      // OpenBSD top-level database "lookup" order
-	Err        error         // any error that occurs during open of resolv.conf
-	Mtime      time.Time     // time of resolv.conf modification
-
-	SingleRequest bool // use sequential A and AAAA queries instead of parallel queries
-	UseTCP        bool // force usage of TCP for DNS resolutions
-	TrustAD       bool // add AD flag to queries
-	NoReload      bool // do not check for config file updates
+// Config contains the resolver discovery data consumed by KONE. Query search
+// expansion, retry timing and address selection belong to the DNS engine.
+type Config struct {
+	Servers []string
+	Search  []string
+	UseTCP  bool
+	Err     error
 }
 
-func ReadDnsConfig() *DnsConfig {
-	return dnsReadDefaultConfig()
-}
+var defaultNS = []string{"127.0.0.1:53", "[::1]:53"}
+
+func Read() *Config { return dnsReadDefaultConfig() }

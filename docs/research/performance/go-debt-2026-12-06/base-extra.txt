@@ -1,0 +1,24 @@
+goos: linux
+goarch: amd64
+pkg: github.com/xjdrew/kone/pkg/kone
+cpu: Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz
+BenchmarkConfigClone      	  145904	      4037 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkConfigClone      	  143109	      3980 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkConfigClone      	  148533	      4013 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkConfigClone-2    	  182876	      2959 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkConfigClone-2    	  206168	      2968 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkConfigClone-2    	  187897	      3032 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkHealthRecord/64           	 1318916	       455.8 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/64           	 1339388	       450.4 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/64           	 1324524	       454.8 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/64-2         	 1759560	       338.4 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/64-2         	 1766294	       338.4 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/64-2         	 1775216	       338.3 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/2000         	 1000000	       530.8 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/2000         	 1142599	       524.0 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/2000         	 1133014	       529.8 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/2000-2       	 1381956	       437.5 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/2000-2       	 1375832	       435.2 ns/op	     376 B/op	       3 allocs/op
+BenchmarkHealthRecord/2000-2       	 1376793	       434.1 ns/op	     376 B/op	       3 allocs/op
+PASS
+ok  	github.com/xjdrew/kone/pkg/kone	15.419s

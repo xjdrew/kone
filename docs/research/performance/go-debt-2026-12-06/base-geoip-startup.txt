@@ -1,0 +1,5 @@
+=== RUN   TestBundledDatasetStartupMemoryAndPublicQueryConsistency
+    builtin_test.go:107: GeoIP decode=57.097304ms allocated=12974632 compressed=2274743 range_table=8690928 pointer_bytes=8 ranges=362122
+--- PASS: TestBundledDatasetStartupMemoryAndPublicQueryConsistency (0.12s)
+PASS
+ok  	github.com/xjdrew/kone/pkg/geoip	0.124s

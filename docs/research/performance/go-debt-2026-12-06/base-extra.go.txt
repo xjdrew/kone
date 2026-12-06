@@ -1,0 +1,48 @@
+package kone
+
+import (
+	"fmt"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func BenchmarkConfigClone(b *testing.B) {
+	cfg := DefaultConfig()
+	cfg.Policy.Smart.Candidates = []string{"office", "home"}
+	for index := range 64 {
+		cfg.Rule = append(cfg.Rule, RuleConfig{ID: fmt.Sprint(index), Schema: "DOMAIN", Pattern: "example.com", Outbound: BuiltinDirect, Ports: []uint16{80, 443}})
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		runtime.KeepAlive(cloneConfig(cfg))
+	}
+}
+func BenchmarkHealthRecord(b *testing.B) {
+	for _, size := range []int{64, 2000} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			ledger, err := OpenHealthLedger("")
+			if err != nil {
+				b.Fatal(err)
+			}
+			now := time.Now()
+			domains := make([]string, size)
+			for index := range size {
+				domains[index] = fmt.Sprintf("target-%d.example", index)
+				_, err := ledger.observe(domains[index], "", "failed", HealthResult{Protocol: "tcp", Port: 443, Source: "business", Status: "failed", Time: now}, "observed")
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for index := range b.N {
+				_, err := ledger.observe(domains[index%size], "", "failed", HealthResult{Protocol: "tcp", Port: 443, Source: "business", Status: "failed", Time: now}, "observed")
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

@@ -54,7 +54,7 @@ func sampleNetwork(ctx context.Context, ownedTunName string) (networkFingerprint
 		}
 	}
 	result.interfaces = fingerprint(values)
-	dns := dnsconfig.ReadDnsConfig()
+	dns := dnsconfig.Read()
 	if dns == nil {
 		return result, errors.New("system DNS inspection returned no result")
 	}

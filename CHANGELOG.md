@@ -20,6 +20,7 @@
 ## Changes
 
 - Remove obsolete Smart APIs, Traffic Paths, ordered rule-version 1, `dns.system`, `policy.smart.enabled`, direct-only confirmation and old profile migrations. Existing old formats must be reconfigured or reset; no compatibility adapters are retained.
+- Limit system DNS discovery to resolver addresses, search suffixes and TCP preference; report unreadable or oversized resolver files instead of hiding the error.
 - Bound health retention to 64 unresolved targets, 32 results and 20 transitions per target, and 7 days / 2,000 targets for other history. Show eviction without claiming recovery; report damaged state instead of silently resetting it.
 
 

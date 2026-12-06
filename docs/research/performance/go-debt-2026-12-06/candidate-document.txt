@@ -1,0 +1,12 @@
+goos: linux
+goarch: amd64
+pkg: github.com/xjdrew/kone/pkg/control
+cpu: Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz
+BenchmarkDocumentClone     	  129412	      4540 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkDocumentClone     	  128014	      4499 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkDocumentClone     	  129238	      4590 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkDocumentClone-2   	  162561	      3471 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkDocumentClone-2   	  170162	      3397 ns/op	   10688 B/op	      66 allocs/op
+BenchmarkDocumentClone-2   	  169160	      3509 ns/op	   10688 B/op	      66 allocs/op
+PASS
+ok  	github.com/xjdrew/kone/pkg/control	3.761s

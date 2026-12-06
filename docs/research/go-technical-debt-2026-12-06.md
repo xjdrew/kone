@@ -225,6 +225,12 @@ Web 业务已改用 `/connection-health`；架构文档也将 `/smart` 标为一
 
 不以风格整改为由改写全部 testify 测试、统一全部 receiver 名、限制 80 列或增加通用接口。与提供指南相链接的其他 Google 文档不等于本轮已逐条引入的仓库规范。
 
+### F13 系统 DNS 发现模块包含未使用的标准库解析器副本
+
+**P2，实施回归期间补充确认，master 基线同样存在。** `pkg/dnsconfig` 的仓库调用者仅消费 `Servers/Search/UseTCP/Err`；`DnsConfig.nameList` 只在本包测试中调用，Ndots、Timeout、Attempts、Rotate、SingleRequest、TrustAD、NoReload、UnknownOpt、Lookup 和 Mtime 也没有应用调用者。它们来自复制的 Go resolver，实现了 KONE DNS 引擎并不使用的域名展开和 libc 选项行为；`parse.go` 的自写文件、分词、数字和 ASCII 匹配助手随之保留，甚至参与 Windows 构建而没有 Windows 调用者。
+
+删除上述闲置能力和专属夹具；Unix 系统发现使用 bufio/strings，保留解析器地址、搜索后缀与 TCP 偏好，文件读取错误在边界报告；Windows 继续读活动适配器。保留来源许可证。现役解析范围、精确 DNS 查询与网络恢复逻辑继续由原所有者维护。此项是包职责与无调用代码的进一步偿还，不引入新的 DNS 查询算法。
+
 其他已确认的维护成本包括健康存储无格式版本、全量镜像的重复复制和多处原子写文件实现（control.atomicWrite、HealthLedger.persistLocked、geoip.writeRepositoryFile）。可以先记录各自权限、覆盖语义及 Sync 要求；只有相同语义的部分适合复用。Fake-IP 账本有独占、链式记录和目录同步，不应机械换成通用 JSON 写文件工具。
 
 本轮没有依据宣称存在新依赖漏洞、goroutine 泄漏或吞吐下降；这些不是已确认发现。实施涉及拨号、缓存或观察锁时，再按性能指南采样和分析，不以静态代码规模推算性能收益。

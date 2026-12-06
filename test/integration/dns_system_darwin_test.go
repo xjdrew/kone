@@ -88,7 +88,7 @@ func darwinAssertDNSOrder(t *testing.T, port uint16, wanted string) {
 
 func darwinOriginalDNSFixture(t *testing.T) string {
 	t.Helper()
-	configuration := dnsconfig.ReadDnsConfig()
+	configuration := dnsconfig.Read()
 	require.NotNil(t, configuration)
 	require.NoError(t, configuration.Err)
 	require.NotEmpty(t, configuration.Servers, "keep unknown runner DNS names working through the original DNS")
@@ -181,7 +181,7 @@ func TestSystemDarwinDNSGuidance(t *testing.T) {
 				original := captureDarwinBaseline(t)
 				t.Cleanup(func() {
 					require.Eventually(t, func() bool {
-						configuration := dnsconfig.ReadDnsConfig()
+						configuration := dnsconfig.Read()
 						if configuration == nil || configuration.Err != nil {
 							return false
 						}

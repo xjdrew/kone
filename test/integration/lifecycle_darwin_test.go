@@ -69,7 +69,7 @@ func captureDarwinBaseline(t *testing.T) darwinNetworkBaseline {
 		}
 	}
 	require.NotEmpty(t, fields, "the disposable runner must retain its real default route")
-	configuration := dnsconfig.ReadDnsConfig()
+	configuration := dnsconfig.Read()
 	require.NotNil(t, configuration)
 	require.NoError(t, configuration.Err)
 	servers, search := append([]string(nil), configuration.Servers...), append([]string(nil), configuration.Search...)

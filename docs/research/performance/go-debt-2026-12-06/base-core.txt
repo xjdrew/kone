@@ -1,0 +1,114 @@
+goos: linux
+goarch: amd64
+pkg: github.com/xjdrew/kone/pkg/kone
+cpu: Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz
+BenchmarkRuleDecision/www.example.com           	 2042301	       295.9 ns/op	      80 B/op	       2 allocs/op
+BenchmarkRuleDecision/www.example.com           	 2036524	       293.2 ns/op	      80 B/op	       2 allocs/op
+BenchmarkRuleDecision/www.example.com           	 1987462	       296.3 ns/op	      80 B/op	       2 allocs/op
+BenchmarkRuleDecision/www.example.com-2         	 3832309	       152.1 ns/op	      80 B/op	       2 allocs/op
+BenchmarkRuleDecision/www.example.com-2         	 3838858	       158.9 ns/op	      80 B/op	       2 allocs/op
+BenchmarkRuleDecision/www.example.com-2         	 3840544	       154.7 ns/op	      80 B/op	       2 allocs/op
+BenchmarkRuleDecision/114.114.114.114           	 2008764	       295.5 ns/op	      24 B/op	       2 allocs/op
+BenchmarkRuleDecision/114.114.114.114           	 2018685	       289.2 ns/op	      24 B/op	       2 allocs/op
+BenchmarkRuleDecision/114.114.114.114           	 2063781	       301.4 ns/op	      24 B/op	       2 allocs/op
+BenchmarkRuleDecision/114.114.114.114-2         	 3856491	       153.9 ns/op	      24 B/op	       2 allocs/op
+BenchmarkRuleDecision/114.114.114.114-2         	 3891775	       151.0 ns/op	      24 B/op	       2 allocs/op
+BenchmarkRuleDecision/114.114.114.114-2         	 3878673	       153.7 ns/op	      24 B/op	       2 allocs/op
+BenchmarkRuleDecision/8.8.8.8                   	 2581650	       227.6 ns/op	       8 B/op	       1 allocs/op
+BenchmarkRuleDecision/8.8.8.8                   	 2590766	       229.2 ns/op	       8 B/op	       1 allocs/op
+BenchmarkRuleDecision/8.8.8.8                   	 2658688	       229.3 ns/op	       8 B/op	       1 allocs/op
+BenchmarkRuleDecision/8.8.8.8-2                 	 5250337	       116.9 ns/op	       8 B/op	       1 allocs/op
+BenchmarkRuleDecision/8.8.8.8-2                 	 4744810	       120.5 ns/op	       8 B/op	       1 allocs/op
+BenchmarkRuleDecision/8.8.8.8-2                 	 4907023	       117.4 ns/op	       8 B/op	       1 allocs/op
+BenchmarkDNSResponseCache                       	 2101588	       283.1 ns/op	     264 B/op	       5 allocs/op
+BenchmarkDNSResponseCache                       	 2087491	       286.7 ns/op	     264 B/op	       5 allocs/op
+BenchmarkDNSResponseCache                       	 2085094	       283.7 ns/op	     264 B/op	       5 allocs/op
+BenchmarkDNSResponseCache-2                     	 2911766	       204.5 ns/op	     264 B/op	       5 allocs/op
+BenchmarkDNSResponseCache-2                     	 2779434	       214.6 ns/op	     264 B/op	       5 allocs/op
+BenchmarkDNSResponseCache-2                     	 2578428	       245.2 ns/op	     264 B/op	       5 allocs/op
+BenchmarkObservationIncrement/tcp/Detailfalse   	 1850528	       343.8 ns/op	8493.72 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailfalse   	 1884734	       318.2 ns/op	9176.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailfalse   	 1898462	       317.0 ns/op	9209.99 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailfalse-2 	 1714214	       349.1 ns/op	8363.39 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailfalse-2 	 1733136	       348.8 ns/op	8370.84 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailfalse-2 	 1725375	       349.2 ns/op	8362.76 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailtrue    	 1449513	       425.0 ns/op	6871.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailtrue    	 1413601	       411.1 ns/op	7102.29 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailtrue    	 1449501	       424.0 ns/op	6886.66 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailtrue-2  	 1329740	       452.6 ns/op	6451.63 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailtrue-2  	 1329414	       456.2 ns/op	6401.36 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/tcp/Detailtrue-2  	 1325388	       453.2 ns/op	6442.77 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailfalse   	 1875253	       318.4 ns/op	9170.20 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailfalse   	 1885238	       315.6 ns/op	9250.81 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailfalse   	 1903086	       312.6 ns/op	9342.15 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailfalse-2 	 1753564	       345.2 ns/op	8459.56 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailfalse-2 	 1739341	       345.3 ns/op	8456.97 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailfalse-2 	 1744386	       347.0 ns/op	8413.94 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailtrue    	 1473141	       412.2 ns/op	7084.61 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailtrue    	 1465402	       407.2 ns/op	7171.30 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailtrue    	 1477862	       408.5 ns/op	7147.40 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailtrue-2  	 1340152	       450.4 ns/op	6483.82 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailtrue-2  	 1333894	       448.8 ns/op	6506.39 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationIncrement/udp/Detailtrue-2  	 1331103	       449.5 ns/op	6496.73 MB/s	       0 B/op	       0 allocs/op
+BenchmarkObservationSession/tcp/Detailfalse     	  440485	      1321 ns/op	2211.00 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/tcp/Detailfalse     	  449956	      1326 ns/op	2202.20 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/tcp/Detailfalse     	  445191	      1317 ns/op	2216.51 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/tcp/Detailfalse-2   	  577855	      1060 ns/op	2755.18 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/tcp/Detailfalse-2   	  559879	      1044 ns/op	2797.00 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/tcp/Detailfalse-2   	  572346	      1046 ns/op	2791.81 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/tcp/Detailtrue      	   41887	     13729 ns/op	 212.70 MB/s	    1063 B/op	       8 allocs/op
+BenchmarkObservationSession/tcp/Detailtrue      	   43129	     13622 ns/op	 214.35 MB/s	    1068 B/op	       8 allocs/op
+BenchmarkObservationSession/tcp/Detailtrue      	   43545	     13854 ns/op	 210.76 MB/s	    1068 B/op	       8 allocs/op
+BenchmarkObservationSession/tcp/Detailtrue-2    	   45123	     12779 ns/op	 228.50 MB/s	    1067 B/op	       8 allocs/op
+BenchmarkObservationSession/tcp/Detailtrue-2    	   46238	     12752 ns/op	 228.98 MB/s	    1062 B/op	       8 allocs/op
+BenchmarkObservationSession/tcp/Detailtrue-2    	   44282	     13150 ns/op	 222.05 MB/s	    1067 B/op	       8 allocs/op
+BenchmarkObservationSession/udp/Detailfalse     	  448196	      1328 ns/op	2198.56 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/udp/Detailfalse     	  449152	      1322 ns/op	2208.53 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/udp/Detailfalse     	  450241	      1314 ns/op	2222.63 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/udp/Detailfalse-2   	  576630	      1045 ns/op	2793.91 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/udp/Detailfalse-2   	  574636	      1034 ns/op	2824.52 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/udp/Detailfalse-2   	  574353	      1046 ns/op	2792.37 MB/s	     872 B/op	       4 allocs/op
+BenchmarkObservationSession/udp/Detailtrue      	   39192	     13943 ns/op	 209.43 MB/s	    1063 B/op	       8 allocs/op
+BenchmarkObservationSession/udp/Detailtrue      	   45133	     13645 ns/op	 214.00 MB/s	    1067 B/op	       8 allocs/op
+BenchmarkObservationSession/udp/Detailtrue      	   42580	     13506 ns/op	 216.20 MB/s	    1068 B/op	       8 allocs/op
+BenchmarkObservationSession/udp/Detailtrue-2    	   43251	     13048 ns/op	 223.79 MB/s	    1064 B/op	       8 allocs/op
+BenchmarkObservationSession/udp/Detailtrue-2    	   44553	     13083 ns/op	 223.19 MB/s	    1062 B/op	       8 allocs/op
+BenchmarkObservationSession/udp/Detailtrue-2    	   43783	     13391 ns/op	 218.06 MB/s	    1068 B/op	       8 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatesfalse           	    2253	    271847 ns/op	  211481 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatesfalse           	    2024	    264368 ns/op	  211481 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatesfalse           	    2349	    283190 ns/op	  211481 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatesfalse-2         	    2376	    217913 ns/op	  211486 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatesfalse-2         	    2443	    221496 ns/op	  211486 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatesfalse-2         	    2404	    210528 ns/op	  211486 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatestrue            	     560	    943091 ns/op	  211577 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatestrue            	    2325	    877399 ns/op	  211504 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatestrue            	    2415	   1017507 ns/op	  211504 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatestrue-2          	    1869	    279320 ns/op	  211515 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatestrue-2          	    1795	    285977 ns/op	  211517 B/op	     124 allocs/op
+BenchmarkObservationQueries/Snapshot/ActiveUpdatestrue-2          	    2014	    296546 ns/op	  211512 B/op	     124 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatesfalse             	     627	    858658 ns/op	  527237 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatesfalse             	     729	    836281 ns/op	  527237 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatesfalse             	     678	    825843 ns/op	  527237 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatesfalse-2           	     921	    622832 ns/op	  527253 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatesfalse-2           	     932	    631633 ns/op	  527253 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatesfalse-2           	     925	    618540 ns/op	  527254 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatestrue              	     297	   2496438 ns/op	  527416 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatestrue              	     242	   2476362 ns/op	  527457 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatestrue              	     242	   2710663 ns/op	  527457 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatestrue-2            	     853	    706516 ns/op	  527313 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatestrue-2            	     849	    717643 ns/op	  527310 B/op	    1057 allocs/op
+BenchmarkObservationQueries/Sankey/ActiveUpdatestrue-2            	     840	    725022 ns/op	  527310 B/op	    1057 allocs/op
+BenchmarkObservationBoundedLoad                                   	   33834	     17305 ns/op	       129.0 retained_paths	       512.0 retained_records	    1901 B/op	      12 allocs/op
+BenchmarkObservationBoundedLoad                                   	   32485	     18215 ns/op	       129.0 retained_paths	       512.0 retained_records	    1901 B/op	      12 allocs/op
+BenchmarkObservationBoundedLoad                                   	   32698	     18191 ns/op	       129.0 retained_paths	       512.0 retained_records	    1893 B/op	      12 allocs/op
+BenchmarkObservationBoundedLoad-2                                 	   37088	     16010 ns/op	       129.0 retained_paths	       512.0 retained_records	    1892 B/op	      12 allocs/op
+BenchmarkObservationBoundedLoad-2                                 	   35961	     15897 ns/op	       129.0 retained_paths	       512.0 retained_records	    1899 B/op	      12 allocs/op
+BenchmarkObservationBoundedLoad-2                                 	   36499	     16009 ns/op	       129.0 retained_paths	       512.0 retained_records	    1900 B/op	      12 allocs/op
+BenchmarkPolicyRouteLookup                                        	16789484	        35.52 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPolicyRouteLookup                                        	16484308	        35.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPolicyRouteLookup                                        	17037105	        35.33 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPolicyRouteLookup-2                                      	17042269	        35.50 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPolicyRouteLookup-2                                      	16705610	        35.45 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPolicyRouteLookup-2                                      	16995643	        35.23 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/xjdrew/kone/pkg/kone	103.826s
