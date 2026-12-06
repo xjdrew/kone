@@ -135,7 +135,7 @@ func (f *resolvedFixture) run(_ context.Context, tool string, args ...string) ([
 func (f *resolvedFixture) configure(t *testing.T) (Cleanup, error) {
 	t.Helper()
 	require.NoError(t, f.dns.check(context.Background()))
-	return f.dns.configure(context.Background(), "owned-tun", CoreConfig{Network: "10.192.0.1/16"}, DNSConfig{System: true, ListenPort: 53}, func() error { return nil })
+	return f.dns.configure(context.Background(), "owned-tun", CoreConfig{Network: "10.192.0.1/16"}, DNSConfig{Mode: "host", ListenPort: 53}, func() error { return nil })
 }
 
 func TestSystemDNSGuidanceRestoresOnlyOwnedLink(t *testing.T) {
@@ -301,6 +301,6 @@ func TestSystemDNSMachineOutputAndStubBoundaries(t *testing.T) {
 	require.False(t, resolvedStubConfigured([]byte("# nameserver 127.0.0.53\nnameserver 1.1.1.1\n")))
 	require.False(t, resolvedStubConfigured([]byte("nameserver 127.0.0.53\nnameserver 192.0.2.1\n")))
 	require.Error(t, verifyResolvedNamespace(^uint32(0)))
-	_, err = (systemNetwork{}).ConfigureSystemDNS(context.Background(), &memoryDevice{}, CoreConfig{}, DNSConfig{System: true})
+	_, err = (systemNetwork{}).ConfigureSystemDNS(context.Background(), &memoryDevice{}, CoreConfig{}, DNSConfig{Mode: "host"})
 	require.ErrorContains(t, err, "exclusively owned")
 }

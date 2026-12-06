@@ -20,7 +20,6 @@ export interface RemoteAccess {
   urls: string[];
 }
 export interface RuntimeState {
-  state: string;
   control_state: string;
   data_state: string;
   host: string;
@@ -84,7 +83,6 @@ export interface DNSConfig {
   "retired-fake-ip-pools"?: string[];
   mode?: "host" | "gate";
   "listen-address"?: string;
-  system: boolean;
   "listen-port": number;
   ttl: number;
   "packet-size": number;
@@ -104,10 +102,8 @@ export interface Config {
   outbounds: Outbound[];
   rules: Rule[];
   policy?: {
-    "rule-version"?: number;
     "preferred-proxy-id"?: string;
     smart?: {
-      enabled: boolean;
       "auto-enabled"?: boolean;
       candidates?: string[];
       "allow-direct"?: boolean;
@@ -131,7 +127,6 @@ export interface Document {
   credential_state: Record<string, { configured: boolean }>;
   config_error: string;
   capture_locked: boolean;
-  direct_only_confirmed: boolean;
   applied?: boolean;
   apply_error?: string;
 }
@@ -146,7 +141,6 @@ export interface SaveRequest {
   config: Config;
   inbound: Inbound;
   credential_actions?: Record<string, Credentials>;
-  direct_only_confirmed?: boolean;
 }
 export interface Validation {
   valid: boolean;
@@ -249,7 +243,6 @@ export interface TrafficFilter {
   anchor?: string;
   cursor?: string;
   flow_ids?: string;
-  path_ids?: string;
   limit?: string;
 }
 export interface ReadinessCheck {
@@ -265,13 +258,11 @@ export interface ReadinessCheck {
 export interface Readiness {
   ready: boolean;
   direct_only: boolean;
-  direct_only_confirmed: boolean;
   checks: ReadinessCheck[];
   blockers: ReadinessCheck[];
   warnings: ReadinessCheck[];
 }
 export interface PolicyState {
-  rule_version?: number;
   persistent_fake_ip?: boolean;
   mode: string;
   outbound: string;
@@ -285,7 +276,6 @@ export interface PolicyState {
   protection: { prefix: string; interface?: string; kind: string }[];
 }
 export interface PolicyRequest {
-  upgrade_rules?: boolean;
   base_version: number;
   mode: string;
   outbound: string;
@@ -296,10 +286,8 @@ export interface PolicyRequest {
   convert_custom: boolean;
 }
 export interface PolicyPlan extends Validation {
-  rule_version?: number;
   fake_ip_networks?: string[];
   retired_fake_ip_pools?: string[];
-  cross_pool_changes?: [string, string][];
   config: Config;
   base_version: number;
   mode: string;

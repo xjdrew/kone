@@ -52,7 +52,7 @@ func (one *One) restoreFakeIPOwnership() error {
 			return err
 		}
 	}
-	for _, table := range []*DnsTable{one.dnsTable, one.dnsTable6} {
+	for _, table := range []*DNSTable{one.dnsTable, one.dnsTable6} {
 		if table == nil {
 			continue
 		}
@@ -134,7 +134,7 @@ type FakeIPPoolStatus struct {
 	Error        string `json:"error,omitempty"`
 }
 
-func (table *DnsTable) ownershipStatus() FakeIPPoolStatus {
+func (table *DNSTable) ownershipStatus() FakeIPPoolStatus {
 	table.recordsLock.Lock()
 	defer table.recordsLock.Unlock()
 	capacity, used := table.ipPool.Capacity(), len(table.records)

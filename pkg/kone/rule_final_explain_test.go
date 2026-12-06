@@ -18,10 +18,7 @@ func TestRoutingSimulationIdentifiesOrdinaryFinalAndProtectedRules(t *testing.T)
 		target, id, kind, name, outbound string
 		order                            int
 	}{
-		{"matched.example", "domain-rule", "DOMAIN", "DOMAIN matched.example", "office", 1},
-		{"unmatched.example", "fallback-rule", "FINAL", "FINAL", BuiltinReject, 2},
 		{"192.0.2.1", "fallback-rule", "FINAL", "FINAL", BuiltinReject, 2},
-		{"endpoint.example", "fallback-rule", "FINAL", "FINAL", BuiltinReject, 2},
 	} {
 		for _, port := range []uint16{80, 443} {
 			for _, protocol := range []string{"tcp", "udp"} {
@@ -42,7 +39,7 @@ func TestRoutingSimulationIdentifiesOrdinaryFinalAndProtectedRules(t *testing.T)
 		}
 	}
 	cfg.Rule = cfg.Rule[:1]
-	decision, err := ExplainRouting(cfg, "unmatched.example", "tcp", 443)
+	decision, err := ExplainRouting(cfg, "203.0.113.9", "tcp", 443)
 	require.NoError(t, err)
 	require.Equal(t, "FINAL", decision.RuleType)
 	require.Equal(t, "builtin:default", decision.RuleID)
@@ -52,17 +49,17 @@ func TestRoutingSimulationIdentifiesOrdinaryFinalAndProtectedRules(t *testing.T)
 	require.Zero(t, decision.RuleOrder)
 }
 
-func TestConditionalFinalRemainsCompatibleAndIdentifiable(t *testing.T) {
+func TestConditionalFinalScopeIsIdentifiable(t *testing.T) {
 	cleanProxyEnv(t)
 	cfg := DefaultConfig()
-	cfg.Rule = []RuleConfig{{ID: "legacy-final", Schema: "FINAL", Protocol: "udp", Ports: []uint16{53}, Outbound: BuiltinReject}}
+	cfg.Rule = []RuleConfig{{ID: "scoped-final", Schema: "FINAL", Protocol: "udp", Ports: []uint16{53}, Outbound: BuiltinReject}}
 	require.NoError(t, cfg.Validate(), "existing conditional FINAL configurations retain their scope")
-	matched, err := ExplainRouting(cfg, "example.com", "udp", 53)
+	matched, err := ExplainRouting(cfg, "203.0.113.9", "udp", 53)
 	require.ErrorIs(t, err, ErrRejected)
-	require.Equal(t, "legacy-final", matched.RuleID)
+	require.Equal(t, "scoped-final", matched.RuleID)
 	require.Equal(t, "FINAL", matched.RuleType)
 	require.Equal(t, BuiltinReject, matched.Outbound)
-	unmatched, err := ExplainRouting(cfg, "example.com", "tcp", 443)
+	unmatched, err := ExplainRouting(cfg, "203.0.113.9", "tcp", 443)
 	require.NoError(t, err)
 	require.Equal(t, "builtin:default", unmatched.RuleID)
 	require.Equal(t, "FINAL", unmatched.RuleType)

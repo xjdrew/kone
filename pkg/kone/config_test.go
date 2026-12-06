@@ -35,7 +35,7 @@ func setTestOutbound(cfg *KoneConfig, name string, url string) {
 
 func cleanProxyEnv(t testing.TB) {
 	t.Helper()
-	for _, key := range []string{HTTP_PROXY, HTTPS_PROXY, SOCKS_PROXY, "HTTP_PROXY", "HTTPS_PROXY", "SOCKS_PROXY"} {
+	for _, key := range []string{HTTPProxyEnv, HTTPSProxyEnv, SOCKSProxyEnv, "HTTP_PROXY", "HTTPS_PROXY", "SOCKS_PROXY"} {
 		t.Setenv(key, "")
 	}
 }
@@ -105,16 +105,16 @@ outbound = 'direct'
 
 func TestProxyEnvironmentWithoutSection(t *testing.T) {
 	cleanProxyEnv(t)
-	t.Setenv(HTTP_PROXY, "http://127.0.0.1:8080")
+	t.Setenv(HTTPProxyEnv, "http://127.0.0.1:8080")
 	cfg := parseTestConfig(t, "")
-	require.Equal(t, "http://127.0.0.1:8080", outboundByName(cfg, HTTP_PROXY).URL)
+	require.Equal(t, "http://127.0.0.1:8080", outboundByName(cfg, HTTPProxyEnv).URL)
 }
 
 func TestUppercaseProxyEnvironment(t *testing.T) {
 	cleanProxyEnv(t)
 	t.Setenv("SOCKS_PROXY", "socks5://127.0.0.1:1080")
 	cfg := parseTestConfig(t, "")
-	require.Equal(t, "socks5://127.0.0.1:1080", outboundByName(cfg, SOCKS_PROXY).URL)
+	require.Equal(t, "socks5://127.0.0.1:1080", outboundByName(cfg, SOCKSProxyEnv).URL)
 }
 
 func TestConfigValidation(t *testing.T) {

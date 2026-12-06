@@ -162,9 +162,9 @@ func TestWindowsDNSPreflightAndRecoveryValidation(t *testing.T) {
 		return windowsDNSResponse{OK: true}, nil
 	}
 	require.NoError(t, checkWindowsSystemDNS(context.Background(), DNSConfig{}, request))
-	require.Error(t, checkWindowsSystemDNS(context.Background(), DNSConfig{System: true, ListenPort: 5353}, request))
+	require.Error(t, checkWindowsSystemDNS(context.Background(), DNSConfig{Mode: "host", ListenPort: 5353}, request))
 	require.Zero(t, calls)
-	require.NoError(t, checkWindowsSystemDNS(context.Background(), DNSConfig{System: true, ListenPort: 53}, request))
+	require.NoError(t, checkWindowsSystemDNS(context.Background(), DNSConfig{Mode: "host", ListenPort: 53}, request))
 	require.Equal(t, 1, calls)
 	entry := SystemDNSRecoveryEntry{ID: strings.Repeat("a", 32), DeviceIndex: 42, DeviceName: "owned"}
 	_, err := validateWindowsDNSRecovery([]SystemDNSRecoveryEntry{entry})
@@ -178,9 +178,9 @@ func TestWindowsDNSPreflightAndRecoveryValidation(t *testing.T) {
 	entry.DeviceName = "bad\nname"
 	_, err = validateWindowsDNSRecovery([]SystemDNSRecoveryEntry{entry})
 	require.Error(t, err)
-	_, _, err = (systemNetwork{}).ConfigureSystemDNSLease(context.Background(), nil, CoreConfig{}, DNSConfig{System: true, ListenPort: 53})
+	_, _, err = (systemNetwork{}).ConfigureSystemDNSLease(context.Background(), nil, CoreConfig{}, DNSConfig{Mode: "host", ListenPort: 53})
 	require.ErrorContains(t, err, "live Wintun")
-	_, _, err = (systemNetwork{}).ConfigureSystemDNSLease(context.Background(), nil, CoreConfig{}, DNSConfig{System: true, ListenPort: 5353})
+	_, _, err = (systemNetwork{}).ConfigureSystemDNSLease(context.Background(), nil, CoreConfig{}, DNSConfig{Mode: "host", ListenPort: 5353})
 	require.ErrorContains(t, err, "53")
 	cleanup, failures, err := (systemNetwork{}).ConfigureSystemDNSLease(context.Background(), nil, CoreConfig{}, DNSConfig{})
 	require.NoError(t, err)

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xjdrew/kone/pkg/internal/atomicfile"
 	"github.com/xjdrew/kone/pkg/kone"
 )
 
@@ -35,7 +36,6 @@ type recoveryJournal struct {
 	DeviceRecorded bool      `json:"device_recorded"`
 	Network        string    `json:"network"`
 	AutoRoute      bool      `json:"auto_route"`
-	Legacy         bool      `json:"legacy,omitempty"`
 }
 
 type RecoveryItem struct {
@@ -90,7 +90,7 @@ func (c *Controller) saveRecoveryJournal(record recoveryJournal) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(c.journalPath(), data)
+	return atomicfile.Write(c.journalPath(), data)
 }
 
 // recordRecoveryDevice runs after exclusive device creation and before any
@@ -101,7 +101,7 @@ func (c *Controller) recordRecoveryDevice(runID, name string, index int) error {
 	}
 	recoveryJournalMu.Lock()
 	defer recoveryJournalMu.Unlock()
-	record, err := c.readRecoveryJournal(false)
+	record, err := c.readRecoveryJournal()
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func (c *Controller) recordRecoveryDevice(runID, name string, index int) error {
 func (c *Controller) removeRecoveryJournal(runID string) error {
 	recoveryJournalMu.Lock()
 	defer recoveryJournalMu.Unlock()
-	record, err := c.readRecoveryJournal(false)
+	record, err := c.readRecoveryJournal()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -133,15 +133,14 @@ func (c *Controller) removeRecoveryJournal(runID string) error {
 	return os.Remove(c.journalPath())
 }
 
-func (c *Controller) readRecoveryJournal(migrate bool) (recoveryJournal, error) {
+func (c *Controller) readRecoveryJournal() (recoveryJournal, error) {
 	var record recoveryJournal
 	file, err := os.Open(c.journalPath())
 	if err != nil {
 		return record, err
 	}
 	data, err := io.ReadAll(io.LimitReader(file, 65537))
-	// Close before any migration replaces the file: Windows does not permit
-	// atomic replacement while this read handle is still open.
+	// Release the Windows read handle before any subsequent journal replacement.
 	err = errors.Join(err, file.Close())
 	if err != nil {
 		return record, err
@@ -162,17 +161,6 @@ func (c *Controller) readRecoveryJournal(migrate bool) (recoveryJournal, error) 
 			return recoveryJournal{}, errors.New("recovery journal has an incomplete device identity")
 		}
 		return record, nil
-	}
-	// Earlier builds wrote TOML containing complete proxy credentials. Migrate
-	// valid records to minimal metadata without inferring created device identity.
-	if migrate {
-		if cfg, e := kone.ParseManagedConfig(data); e == nil {
-			record = recoveryJournal{Version: recoveryJournalVersion, RunID: randomToken(), StartedAt: c.now(), Platform: runtime.GOOS, RequestedName: cfg.Core.Tun, Network: cfg.Core.Network, AutoRoute: cfg.Core.AutoRoute, Legacy: true}
-			if e = c.saveRecoveryJournal(record); e != nil {
-				return recoveryJournal{}, e
-			}
-			return record, nil
-		}
 	}
 	return recoveryJournal{}, errors.New("recovery journal is invalid; inspect the local file without sharing its contents")
 }
@@ -218,7 +206,7 @@ func (c *Controller) inspectRecovery(ctx context.Context, interfaces func() ([]n
 		return report, err
 	}
 	recoveryJournalMu.Lock()
-	record, err := c.readRecoveryJournal(true)
+	record, err := c.readRecoveryJournal()
 	recoveryJournalMu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {
 		return report, nil
@@ -231,7 +219,7 @@ func (c *Controller) inspectRecovery(ctx context.Context, interfaces func() ([]n
 		return report, err
 	}
 	report.RunID, report.RecordedAt = record.RunID, record.StartedAt
-	if record.Platform != runtime.GOOS || record.Legacy {
+	if record.Platform != runtime.GOOS {
 		report.Ownership = "unverified"
 		report.Items = append(report.Items, RecoveryItem{Kind: "tun", Identity: record.RequestedName, Status: "identity_unknown", Message: "The actual created interface was not durably recorded; the requested name is insufficient proof of ownership"})
 		report.NextAction = "Inspect the previous capture on this host; KONE will not delete an interface with uncertain ownership"

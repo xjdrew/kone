@@ -101,6 +101,7 @@ outbound="Win"
 				if err != nil {
 					t.Fatal(err)
 				}
+				cfg.DNS.Servers = []string{routingDNSFixture(t)}
 				var options []kone.Option
 				if fail {
 					options = append(options, kone.WithSockets(&occupiedWindowsDNS{}))

@@ -96,7 +96,7 @@ func (record *DomainRecord) Answer(request *dns.Msg) *dns.Msg {
 
 func (record *DomainRecord) Touch() {
 	record.Hits++
-	ttl := uint32(DnsDefaultTtl)
+	ttl := uint32(DNSDefaultTTL)
 	if record.answer != nil {
 		ttl = record.answer.Hdr.Ttl
 	} else if record.answer6 != nil {
@@ -105,12 +105,12 @@ func (record *DomainRecord) Touch() {
 	record.Expires = time.Now().Add(time.Duration(ttl) * time.Second)
 }
 
-type DnsTable struct {
+type DNSTable struct {
 	ledger         *fakeIPLedger
 	owners         map[string]netip.Addr
 	ownershipError error
 	ipNet          netip.Prefix // local network
-	ipPool         *DnsIPPool   // dns ip pool
+	ipPool         *DNSIPPool   // dns ip pool
 	ttl            uint32
 
 	// hijacked domain records
@@ -128,12 +128,12 @@ type directRecord struct {
 	generation uint64
 }
 
-func (c *DnsTable) IsLocalIP(ip net.IP) bool {
+func (c *DNSTable) IsLocalIP(ip net.IP) bool {
 	address, _ := netip.AddrFromSlice(ip)
 	return c.ipNet.Contains(address.Unmap())
 }
 
-func (c *DnsTable) get(domain string) *DomainRecord {
+func (c *DNSTable) get(domain string) *DomainRecord {
 	record := c.records[domain]
 	if record == nil {
 		if address, ok := c.owners[domain]; ok {
@@ -146,7 +146,7 @@ func (c *DnsTable) get(domain string) *DomainRecord {
 	return cloneRecord(record)
 }
 
-func (c *DnsTable) GetByIP(ip net.IP) *DomainRecord {
+func (c *DNSTable) GetByIP(ip net.IP) *DomainRecord {
 	c.recordsLock.Lock()
 	defer c.recordsLock.Unlock()
 	if domain, ok := c.ip2Domain[ip.String()]; ok {
@@ -155,12 +155,12 @@ func (c *DnsTable) GetByIP(ip net.IP) *DomainRecord {
 	return nil
 }
 
-func (c *DnsTable) Contains(ip net.IP) bool {
+func (c *DNSTable) Contains(ip net.IP) bool {
 	address, _ := netip.AddrFromSlice(ip)
 	return c.ipPool.Contains(address.Unmap())
 }
 
-func (c *DnsTable) Get(domain string) *DomainRecord {
+func (c *DNSTable) Get(domain string) *DomainRecord {
 	c.recordsLock.Lock()
 	defer c.recordsLock.Unlock()
 	return c.get(domain)
@@ -169,12 +169,12 @@ func (c *DnsTable) Get(domain string) *DomainRecord {
 // forge a IPv4 dns reply
 func forgeIPv4Answer(domain string, ip net.IP) *dns.A {
 	rr := new(dns.A)
-	rr.Hdr = dns.RR_Header{Name: dns.Fqdn(domain), Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: DnsDefaultTtl}
+	rr.Hdr = dns.RR_Header{Name: dns.Fqdn(domain), Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: DNSDefaultTTL}
 	rr.A = ip.To4()
 	return rr
 }
 
-func (c *DnsTable) Set(domain string, proxy string) *DomainRecord {
+func (c *DNSTable) Set(domain string, proxy string) *DomainRecord {
 	domain = normalizeDomain(domain)
 	c.recordsLock.Lock()
 	defer c.recordsLock.Unlock()
@@ -203,7 +203,7 @@ func (c *DnsTable) Set(domain string, proxy string) *DomainRecord {
 	return cloneRecord(record)
 }
 
-func (c *DnsTable) restoreOwner(domain string, address netip.Addr) *DomainRecord {
+func (c *DNSTable) restoreOwner(domain string, address netip.Addr) *DomainRecord {
 	ip := net.IP(address.AsSlice())
 	record := &DomainRecord{IP: ip, Hostname: domain}
 	if address.Is4() {
@@ -217,7 +217,7 @@ func (c *DnsTable) restoreOwner(domain string, address netip.Addr) *DomainRecord
 	return record
 }
 
-func (c *DnsTable) SetRealIP(domain string, msg *dns.Msg) {
+func (c *DNSTable) SetRealIP(domain string, msg *dns.Msg) {
 	c.recordsLock.Lock()
 	defer c.recordsLock.Unlock()
 	if record := c.records[domain]; record != nil {
@@ -226,7 +226,7 @@ func (c *DnsTable) SetRealIP(domain string, msg *dns.Msg) {
 }
 
 // Snapshot returns independently owned records for management/UI readers.
-func (c *DnsTable) Snapshot() map[string]*DomainRecord {
+func (c *DNSTable) Snapshot() map[string]*DomainRecord {
 	c.recordsLock.Lock()
 	defer c.recordsLock.Unlock()
 	result := make(map[string]*DomainRecord, len(c.records))
@@ -236,25 +236,14 @@ func (c *DnsTable) Snapshot() map[string]*DomainRecord {
 	return result
 }
 
-// RefreshPolicies preserves virtual addresses already cached by clients.
-// The engine holds its policy write lock while this snapshot is updated.
-func (c *DnsTable) RefreshPolicies(rule *Rule) {
-	c.recordsLock.Lock()
-	defer c.recordsLock.Unlock()
-	for _, record := range c.records {
-		record.Proxy = rule.ProxyDNS(record.Hostname, record.resolved)
-	}
-	c.ClearNonProxyDomain()
-}
-
-func (c *DnsTable) IsNonProxyDomain(domain string, generation ...uint64) bool {
+func (c *DNSTable) IsNonProxyDomain(domain string, generation ...uint64) bool {
 	c.npdLock.Lock()
 	defer c.npdLock.Unlock()
 	record, ok := c.nonProxyDomains[domain]
 	return ok && time.Now().Before(record.expires) && (len(generation) == 0 || record.generation == generation[0])
 }
 
-func (c *DnsTable) SetNonProxyDomain(domain string, ttl uint32, generation ...uint64) {
+func (c *DNSTable) SetNonProxyDomain(domain string, ttl uint32, generation ...uint64) {
 	c.npdLock.Lock()
 	defer c.npdLock.Unlock()
 	var version uint64
@@ -268,7 +257,7 @@ func (c *DnsTable) SetNonProxyDomain(domain string, ttl uint32, generation ...ui
 	slog.Debug("Direct DNS entry cached", "domain", domain, "ttl", ttl)
 }
 
-func (c *DnsTable) clearExpiredNonProxyDomain(now time.Time) {
+func (c *DNSTable) clearExpiredNonProxyDomain(now time.Time) {
 	c.npdLock.Lock()
 	defer c.npdLock.Unlock()
 	for domain, expired := range c.nonProxyDomains {
@@ -279,7 +268,7 @@ func (c *DnsTable) clearExpiredNonProxyDomain(now time.Time) {
 	}
 }
 
-func (c *DnsTable) ClearNonProxyDomain() {
+func (c *DNSTable) ClearNonProxyDomain() {
 	c.npdLock.Lock()
 	defer c.npdLock.Unlock()
 	for domain := range c.nonProxyDomains {
@@ -289,7 +278,7 @@ func (c *DnsTable) ClearNonProxyDomain() {
 	}
 }
 
-func (c *DnsTable) clearExpiredDomain(now time.Time) {
+func (c *DNSTable) clearExpiredDomain(now time.Time) {
 	c.recordsLock.Lock()
 	defer c.recordsLock.Unlock()
 
@@ -319,7 +308,7 @@ func (c *DnsTable) clearExpiredDomain(now time.Time) {
 	}
 }
 
-func (c *DnsTable) Serve(ctx context.Context) error {
+func (c *DNSTable) Serve(ctx context.Context) error {
 	tick := time.NewTicker(60 * time.Second)
 	defer tick.Stop()
 	for {
@@ -334,14 +323,14 @@ func (c *DnsTable) Serve(ctx context.Context) error {
 	}
 }
 
-func NewDnsTable(ip net.IP, subnet *net.IPNet) *DnsTable {
-	c := new(DnsTable)
-	c.ttl = DnsDefaultTtl
+func NewDNSTable(ip net.IP, subnet *net.IPNet) *DNSTable {
+	c := new(DNSTable)
+	c.ttl = DNSDefaultTTL
 	address, _ := netip.AddrFromSlice(ip)
 	ones, _ := subnet.Mask.Size()
 	prefix := netip.PrefixFrom(address.Unmap(), ones)
 	c.ipNet = prefix.Masked()
-	c.ipPool = NewDnsIPPool(prefix)
+	c.ipPool = NewDNSIPPool(prefix)
 	c.records = make(map[string]*DomainRecord)
 	c.owners = make(map[string]netip.Addr)
 	c.pins = make(map[string]int)
@@ -352,7 +341,7 @@ func NewDnsTable(ip net.IP, subnet *net.IPNet) *DnsTable {
 
 // Pin keeps an established flow's Fake-IP mapping from being recycled. The
 // returned release function is safe to call more than once or concurrently.
-func (c *DnsTable) Pin(domain string) func() {
+func (c *DNSTable) Pin(domain string) func() {
 	c.recordsLock.Lock()
 	if c.records[domain] == nil {
 		c.recordsLock.Unlock()

@@ -52,8 +52,8 @@ func lifecycleLeaseEngine(t *testing.T, n *lifecycleDNSLease) *One {
 	// The fixture tests lifecycle ownership on every OS without requesting a
 	// platform DNS implementation or modifying any real resolver settings.
 	snapshot := *one.policy.Load()
-	snapshot.cfg = cloneConfig(snapshot.cfg)
-	snapshot.cfg.DNS.System = true
+	snapshot.cfg = snapshot.cfg.Clone()
+	snapshot.cfg.DNS.Mode = "host"
 	one.policy.Store(&snapshot)
 	t.Cleanup(func() { _ = one.Close() })
 	return one

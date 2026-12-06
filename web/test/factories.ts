@@ -13,7 +13,7 @@ export function configuration(): Config {
       "outbound-interface": "eth0",
     },
     dns: {
-      system: true,
+      mode: "host",
       "listen-port": 53,
       ttl: 60,
       "packet-size": 4096,
@@ -55,12 +55,10 @@ export function documentFixture(): Document {
     credential_state: {},
     config_error: "",
     capture_locked: false,
-    direct_only_confirmed: true,
   };
 }
 export function stateFixture(): RuntimeState {
   return {
-    state: "paused",
     control_state: "ready",
     data_state: "paused",
     host: "kone-dev",

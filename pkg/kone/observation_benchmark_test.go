@@ -15,7 +15,7 @@ func BenchmarkObservationIncrement(b *testing.B) {
 	for _, protocol := range []string{"tcp", "udp"} {
 		for _, recording := range []bool{false, true} {
 			b.Run(fmt.Sprintf("%s/Detail%v", protocol, recording), func(b *testing.B) {
-				observer := NewTrafficObserver(ObservationOptions{Capacity: 512, PathCapacity: 128})
+				observer := NewTrafficObserver(ObservationOptions{Capacity: 512})
 				observer.SetRecording(recording)
 				packets := uint64(0)
 				if protocol == "udp" {
@@ -42,7 +42,7 @@ func BenchmarkObservationSession(b *testing.B) {
 	for _, protocol := range []string{"tcp", "udp"} {
 		for _, recording := range []bool{false, true} {
 			b.Run(fmt.Sprintf("%s/Detail%v", protocol, recording), func(b *testing.B) {
-				observer := NewTrafficObserver(ObservationOptions{Capacity: 512, PathCapacity: 128})
+				observer := NewTrafficObserver(ObservationOptions{Capacity: 512})
 				observer.SetRecording(recording)
 				packets := uint64(0)
 				if protocol == "udp" {
@@ -66,7 +66,7 @@ func BenchmarkObservationSession(b *testing.B) {
 func benchmarkObservedPopulation() (*TrafficObserver, []*ObservedFlow) {
 	var seconds atomic.Int64
 	seconds.Store(1000)
-	observer := NewTrafficObserver(ObservationOptions{Capacity: 2048, PathCapacity: 512, Now: func() time.Time { return time.Unix(seconds.Load(), 0) }})
+	observer := NewTrafficObserver(ObservationOptions{Capacity: 2048, Now: func() time.Time { return time.Unix(seconds.Load(), 0) }})
 	var active []*ObservedFlow
 	for index := range 2048 {
 		flow := observer.Begin(FlowRecord{Protocol: []string{"tcp", "udp"}[index%2], Source: "192.0.2.1:1234", Target: fmt.Sprintf("target-%d.example:443", index%128)})
@@ -84,51 +84,43 @@ func benchmarkObservedPopulation() (*TrafficObserver, []*ObservedFlow) {
 }
 
 func BenchmarkObservationQueries(b *testing.B) {
-	for _, kind := range []string{"Snapshot", "Sankey"} {
-		for _, updates := range []bool{false, true} {
-			b.Run(fmt.Sprintf("%s/ActiveUpdates%v", kind, updates), func(b *testing.B) {
-				observer, active := benchmarkObservedPopulation()
-				var stop atomic.Bool
-				var workers sync.WaitGroup
-				if updates {
-					for worker := range 2 {
-						workers.Add(1)
-						go func(offset int) {
-							defer workers.Done()
-							index := offset
-							for !stop.Load() {
-								flow := active[index%len(active)]
-								flow.AddUpload(1460, 1)
-								flow.AddDownload(1460, 1)
-								index += 2
-							}
-						}(worker)
-					}
+	for _, updates := range []bool{false, true} {
+		b.Run(fmt.Sprintf("Snapshot/ActiveUpdates%v", updates), func(b *testing.B) {
+			observer, active := benchmarkObservedPopulation()
+			var stop atomic.Bool
+			var workers sync.WaitGroup
+			if updates {
+				for worker := range 2 {
+					workers.Add(1)
+					go func(offset int) {
+						defer workers.Done()
+						index := offset
+						for !stop.Load() {
+							flow := active[index%len(active)]
+							flow.AddUpload(1460, 1)
+							flow.AddDownload(1460, 1)
+							index += 2
+						}
+					}(worker)
 				}
-				b.ReportAllocs()
-				b.ResetTimer()
-				for range b.N {
-					if kind == "Snapshot" {
-						value := observer.Snapshot(TrafficQuery{Limit: 100})
-						runtime.KeepAlive(value)
-					} else {
-						value := observer.Sankey(TrafficQuery{}, SankeyOptions{Window: 5 * time.Second, Limit: 20})
-						runtime.KeepAlive(value)
-					}
-				}
-				b.StopTimer()
-				stop.Store(true)
-				workers.Wait()
-				for _, flow := range active {
-					flow.Finish(nil, false)
-				}
-			})
-		}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				runtime.KeepAlive(observer.Snapshot(TrafficQuery{Limit: 100}))
+			}
+			b.StopTimer()
+			stop.Store(true)
+			workers.Wait()
+			for _, flow := range active {
+				flow.Finish(nil, false)
+			}
+		})
 	}
 }
 
 func BenchmarkObservationBoundedLoad(b *testing.B) {
-	observer := NewTrafficObserver(ObservationOptions{Capacity: 512, PathCapacity: 128})
+	observer := NewTrafficObserver(ObservationOptions{Capacity: 512})
 	b.ReportAllocs()
 	b.ResetTimer()
 	for index := range b.N {
@@ -142,9 +134,8 @@ func BenchmarkObservationBoundedLoad(b *testing.B) {
 		}
 	}
 	b.StopTimer()
-	if len(observer.records) > 512 || len(observer.paths) > 129 {
-		b.Fatal("observer exceeded configured detail/path bounds")
+	if len(observer.records) > 512 {
+		b.Fatal("observer exceeded configured detail bounds")
 	}
 	b.ReportMetric(float64(len(observer.records)), "retained_records")
-	b.ReportMetric(float64(len(observer.paths)), "retained_paths")
 }

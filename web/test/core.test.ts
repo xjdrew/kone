@@ -42,7 +42,6 @@ test("default direct routing needs no consent, but cannot bypass real blockers",
   const report: Readiness = {
     ready: true,
     direct_only: true,
-    direct_only_confirmed: false,
     checks: [],
     blockers: [],
     warnings: [],

@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -356,48 +355,27 @@ func (e *RemoteEngine) ReloadVersion(cfg *kone.KoneConfig, version uint64) error
 	return nil
 }
 
-func simpleArchiveQuery(query kone.TrafficQuery) bool {
-	return !query.ProxyOnly && query.Protocol == "" && query.Status == "" && query.Outbound == "" && query.RuleID == "" && query.Inbound == "" && query.Target == "" && query.Source == "" && query.Cursor == "" && query.Anchor == "" && len(query.PathIDs) == 0 && len(query.FlowIDs) == 0 && query.Since.IsZero() && query.Until.IsZero()
-}
-func (e *RemoteEngine) TrafficData(query kone.TrafficQuery, options kone.SankeyOptions) (kone.TrafficSnapshot, kone.SankeySnapshot, error) {
+func (e *RemoteEngine) TrafficData(query kone.TrafficQuery) (kone.TrafficSnapshot, error) {
 	archive, closed := e.cachedArchive()
 	if closed {
-		if archive != nil && options.Metric == "none" && len(query.PathIDs) == 0 {
-			traffic := cloneDesktopValue(archive.Traffic.Traffic)
-			traffic.Frozen = true
-			return kone.FilterTrafficArchive(traffic, query), kone.SankeySnapshot{}, nil
+		if archive == nil {
+			return kone.TrafficSnapshot{}, errors.New("capture archive is unavailable")
 		}
-
-		if archive == nil || !simpleArchiveQuery(query) || options.Window > time.Second || options.Metric != "" && options.Metric != "total" && options.Metric != "cumulative" {
-			return kone.TrafficSnapshot{}, kone.SankeySnapshot{}, errors.New("capture is stopped; this filtered or live snapshot is unavailable")
-		}
-		traffic, graph := archive.Traffic.Traffic, archive.Traffic.Sankey
-		traffic.Records = cloneDesktopValue(traffic.Records)
-		traffic.Outbounds = cloneDesktopValue(traffic.Outbounds)
-		traffic.NextCursor = ""
-		if query.Limit > 0 && query.Limit < len(traffic.Records) {
-			traffic.Records = traffic.Records[:query.Limit]
-			traffic.Truncated = true
-		}
+		traffic := archive.Traffic.Clone()
 		traffic.Frozen = true
-		graph.Frozen = true
-		if options.Metric == "cumulative" {
-			graph = archive.Cumulative
-			graph.Frozen = true
-		}
-		return traffic, cloneDesktopValue(graph), nil
+		return kone.FilterTrafficArchive(traffic, query), nil
 	}
-	var reply TrafficReply
-	err := e.call("Traffic", TrafficRequest{Query: query, Options: options}, &reply, 3*time.Second)
-	return reply.Traffic, reply.Sankey, err
+	var reply kone.TrafficSnapshot
+	err := e.call("Traffic", query, &reply, 3*time.Second)
+	return reply, err
 }
 func (e *RemoteEngine) FlowRecord(id string) (kone.FlowRecord, bool, error) {
 	archive, closed := e.cachedArchive()
 	if closed {
 		if archive != nil {
-			for _, record := range archive.Traffic.Traffic.Records {
+			for _, record := range archive.Traffic.Records {
 				if record.ID == id {
-					return cloneDesktopValue(record), true, nil
+					return record.Clone(), true, nil
 				}
 			}
 		}
@@ -413,7 +391,8 @@ func (e *RemoteEngine) DNSData() (kone.DNSRuntimeStatus, []kone.DNSQueryEvent, e
 		if archive == nil {
 			return kone.DNSRuntimeStatus{}, nil, errors.New("final DNS observations are unavailable")
 		}
-		return cloneDesktopValue(archive.DNS.Status), cloneDesktopValue(archive.DNS.Queries), nil
+		dns := archive.DNS.Clone()
+		return dns.Status, dns.Queries, nil
 	}
 	var reply DNSReply
 	err := e.call("DNS", Empty{}, &reply, 3*time.Second)
@@ -434,12 +413,6 @@ func (e *RemoteEngine) ClearObservation() error {
 	return e.call("Clear", Empty{}, &reply, 3*time.Second)
 }
 
-func cloneDesktopValue[T any](value T) T {
-	data, _ := json.Marshal(value)
-	var result T
-	_ = json.Unmarshal(data, &result)
-	return result
-}
 func (e *RemoteEngine) SetGeoIPDatabase(database *geoip.Database) error {
 	if database == nil || len(database.Metadata().SHA256) != 64 {
 		return errors.New("invalid GeoIP database")
@@ -526,13 +499,7 @@ func (e *RemoteEngine) ProbeDiagnosticRequestVersion(ctx context.Context, outbou
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < budget {
 		budget = time.Until(deadline)
 	}
-	method := "Network.Probe"
-	if options.Protocol == "udp" {
-		method = "Network.ProbeUDP"
-	} else if options.Protocol == "dns" {
-		method = "Network.ProbeDNS"
-	}
-	call := client.Go(method, ProbeRequest{ID: id, Outbound: outbound, Target: target, TLS: options.TLS, Options: options, TimeoutMS: budget.Milliseconds(), ExpectedVersion: expectedVersion, Deadline: time.Now().Add(budget), ReportProgress: true}, &reply, make(chan *rpc.Call, 1))
+	call := client.Go("Network.Probe", ProbeRequest{ID: id, Outbound: outbound, Target: target, Options: options, TimeoutMS: budget.Milliseconds(), ExpectedVersion: expectedVersion, Deadline: time.Now().Add(budget), ReportProgress: true}, &reply, make(chan *rpc.Call, 1))
 	select {
 	case result := <-call.Done:
 		if err := ctx.Err(); err != nil {

@@ -79,7 +79,7 @@ outbound='direct'
 	require.NoError(t, err)
 	rule := NewRule(cfg.Rule, cfg.Outbounds)
 	require.Empty(t, cfg.Outbounds)
-	require.Equal(t, BuiltinDirect, rule.Proxy("example.com"))
+	require.Equal(t, BuiltinDirect, rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9")))
 	require.Equal(t, OutboundDirect, rule.OutboundType(BuiltinDirect))
 	require.Equal(t, OutboundReject, rule.OutboundType(BuiltinReject))
 	p, err := NewOutbounds(cfg.Outbounds)
@@ -100,7 +100,7 @@ outbound='direct'
 	require.ErrorContains(t, err, "unknown outbound")
 	require.Equal(t, []string{"192.0.2.1:80"}, dialed)
 	implicit := NewRule(nil, nil)
-	require.Equal(t, BuiltinDirect, implicit.Proxy("unmatched.example"))
+	require.Equal(t, BuiltinDirect, implicit.ProxyDNS("unmatched.example", layeredAnswer("unmatched.example", "203.0.113.9")))
 	data, err := cfg.RedactedTOML()
 	require.NoError(t, err)
 	reparsed, err := ParseConfig(data)
@@ -112,9 +112,9 @@ outbound='direct'
 
 func TestEnvironmentOutboundOverrideAndConflict(t *testing.T) {
 	cleanProxyEnv(t)
-	t.Setenv(HTTP_PROXY, "http://127.0.0.1:8888")
+	t.Setenv(HTTPProxyEnv, "http://127.0.0.1:8888")
 	cfg := parseTestConfig(t, "[[outbounds]]\nname='http_proxy'\nurl='http://127.0.0.1:8080'")
-	require.Equal(t, "http://127.0.0.1:8888", outboundByName(cfg, HTTP_PROXY).URL)
+	require.Equal(t, "http://127.0.0.1:8888", outboundByName(cfg, HTTPProxyEnv).URL)
 	_, err := ParseConfig([]byte("[[outbounds]]\nname='http_proxy'\ntype='direct'"))
 	require.ErrorContains(t, err, "unknown configuration key")
 	_, err = ParseConfig([]byte("[[outbounds]]\nname='http_proxy'\nurl='http://user:secret@127.0.0.1:bad'"))
@@ -129,7 +129,7 @@ func TestReloadBuiltInTargetsAndCIDRProtection(t *testing.T) {
 	cfg := one.Snapshot().Config
 	cfg.Rule[0].Outbound = BuiltinDirect
 	require.NoError(t, one.Reload(cfg))
-	require.Equal(t, OutboundDirect, one.policy.Load().rule.OutboundType(one.policy.Load().rule.Proxy("example.com")))
+	require.Equal(t, OutboundDirect, one.policy.Load().rule.OutboundType(one.policy.Load().rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9"))))
 	require.Equal(t, OutboundProxy, old.rule.OutboundType("A"))
 	cfg.Rule = []RuleConfig{{Schema: "IP-CIDR", Pattern: "192.0.2.0/24", Outbound: BuiltinDirect}}
 	routed, err := FromConfig(cfg)
@@ -150,14 +150,14 @@ func TestReloadWithOnlyBuiltInOutbounds(t *testing.T) {
 	updated.Rule[0].Outbound = BuiltinReject
 	require.NoError(t, one.Reload(updated))
 	require.Empty(t, one.Snapshot().Config.Outbounds)
-	require.Equal(t, BuiltinDirect, old.rule.Proxy("example.com"))
-	require.Equal(t, BuiltinReject, one.policy.Load().rule.Proxy("example.com"))
+	require.Equal(t, BuiltinDirect, old.rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9")))
+	require.Equal(t, BuiltinReject, one.policy.Load().rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9")))
 	_, err = one.policy.Load().outbounds.Dial(BuiltinReject, "192.0.2.1:80")
 	require.ErrorContains(t, err, "rejected")
 	updated = one.Snapshot().Config
 	updated.Rule = nil
 	require.NoError(t, one.Reload(updated))
-	require.Equal(t, BuiltinDirect, one.policy.Load().rule.Proxy("example.com"))
+	require.Equal(t, BuiltinDirect, one.policy.Load().rule.ProxyDNS("example.com", layeredAnswer("example.com", "203.0.113.9")))
 	require.Empty(t, one.Snapshot().Config.Outbounds)
 }
 

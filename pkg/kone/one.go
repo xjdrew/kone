@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,7 +39,6 @@ type ConfigSnapshot struct {
 type One struct {
 	health *connectionHealth
 
-	smart                *smartCoordinator
 	ip                   net.IP
 	subnet               *net.IPNet
 	policy               atomic.Pointer[runtimeSnapshot]
@@ -62,9 +60,9 @@ type One struct {
 	readSystemDNSContext func() (DNSSystemContext, error)
 	stackFactory         stackFactory
 	flows                *flowHandler
-	dnsTable             *DnsTable
-	dnsTable6            *DnsTable
-	dns                  *Dns
+	dnsTable             *DNSTable
+	dnsTable6            *DNSTable
+	dns                  *DNS
 	captureRecorder      func(string, int) error
 	captureIdentity      captureDeviceIdentity
 	initialGeoIP         *geoip.Database
@@ -104,43 +102,9 @@ func WithShutdownTimeout(timeout time.Duration) Option {
 	}
 }
 
-func cloneConfig(cfg *KoneConfig) *KoneConfig {
-	copy := *cfg
-	copy.Outbounds = slices.Clone(cfg.Outbounds)
-	for i := range copy.Outbounds {
-		if value := copy.Outbounds[i].Enabled; value != nil {
-			enabled := *value
-			copy.Outbounds[i].Enabled = &enabled
-		}
-		if value := copy.Outbounds[i].CheckEnabled; value != nil {
-			checkEnabled := *value
-			copy.Outbounds[i].CheckEnabled = &checkEnabled
-		}
-		if value := copy.Outbounds[i].CheckTLS; value != nil {
-			checkTLS := *value
-			copy.Outbounds[i].CheckTLS = &checkTLS
-		}
-	}
-	copy.Rule = slices.Clone(cfg.Rule)
-	for i := range copy.Rule {
-		copy.Rule[i].Ports = slices.Clone(cfg.Rule[i].Ports)
-	}
-	copy.DNS.Servers = slices.Clone(cfg.DNS.Servers)
-	copy.DNS.RetiredPools = slices.Clone(cfg.DNS.RetiredPools)
-	copy.DNS.SystemContext = cloneDNSSystemContext(cfg.DNS.SystemContext)
-	copy.DNS.Rules = slices.Clone(cfg.DNS.Rules)
-	for i := range copy.DNS.Rules {
-		copy.DNS.Rules[i].Servers = slices.Clone(cfg.DNS.Rules[i].Servers)
-	}
-	if data, ok := cfg.source.([]byte); ok {
-		copy.source = slices.Clone(data)
-	}
-	return &copy
-}
-
 func (one *One) Snapshot() ConfigSnapshot {
 	s := one.policy.Load()
-	return ConfigSnapshot{Version: s.version, Config: cloneConfig(s.cfg)}
+	return ConfigSnapshot{Version: s.version, Config: s.cfg.Clone()}
 }
 func (one *One) Ready() <-chan struct{} { return one.ready }
 
@@ -169,7 +133,7 @@ func FromConfig(cfg *KoneConfig, options ...Option) (*One, error) {
 	if cfg.DNS.SystemEnabled() && !SupportsSystemDNS() {
 		return nil, CheckSystemDNS(context.Background(), cfg.DNS)
 	}
-	cfg = cloneConfig(cfg)
+	cfg = cfg.Clone()
 	ip, subnet, _ := net.ParseCIDR(cfg.Core.Network)
 	one := &One{ip: ip.To4(), subnet: subnet, network: systemNetwork{run: runCommand, gateway: "0.0.0.0"}, sockets: &net.ListenConfig{}, stackFactory: newSingStack, shutdownTimeout: 15 * time.Second, readSystemDNS: systemDNSServers, done: make(chan struct{}), ready: make(chan struct{})}
 	one.readSystemDNSContext = readDNSSystemContext
@@ -186,9 +150,9 @@ func FromConfig(cfg *KoneConfig, options ...Option) (*One, error) {
 		context, contextErr := one.readSystemDNSContext()
 		dnsCfg = mergeSystemDNSContext(dnsCfg, context, contextErr)
 	}
-	effective := cloneConfig(cfg)
+	effective := cfg.Clone()
 	effective.DNS = dnsCfg
-	if err := effective.Validate(); err != nil {
+	if err := effective.validateDNS(); err != nil {
 		return nil, err
 	}
 	if err := validateDNSListenerUpstreams(cfg.Core, dnsCfg); err != nil {
@@ -216,13 +180,13 @@ func FromConfig(cfg *KoneConfig, options ...Option) (*One, error) {
 	one.protectRule(rule, cfg)
 	p.bypassEndpoints(rule)
 	one.policy.Store(&runtimeSnapshot{version: 1, cfg: cfg, rule: rule, outbounds: p, geoIP: database})
-	one.dnsTable = NewDnsTable(ip, subnet)
+	one.dnsTable = NewDNSTable(ip, subnet)
 	// The system TCP forwarder uses the address after the TUN address.
 	next := netip.MustParseAddr(ip.String()).Next()
 	one.dnsTable.ipPool.reserve(next)
 	one.dnsTable.ttl = uint32(cfg.DNS.TTL)
 	one.initIPv6(cfg.Core)
-	if one.dns, err = NewDns(one, dnsCfg); err != nil {
+	if one.dns, err = NewDNS(one, dnsCfg); err != nil {
 		return nil, err
 	}
 	one.dns.setDialer(dialer)
@@ -241,7 +205,6 @@ func FromConfig(cfg *KoneConfig, options ...Option) (*One, error) {
 	if direct != nil {
 		p.directDial = one.endpointDialer(direct)
 	}
-	one.smart = newSmartCoordinator(one)
 	one.health = newConnectionHealth(one)
 	return one, nil
 }
@@ -258,7 +221,7 @@ func (one *One) ReloadVersion(cfg *KoneConfig, revision uint64) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	cfg = cloneConfig(cfg)
+	cfg = cfg.Clone()
 	one.reloadMu.Lock()
 	defer one.reloadMu.Unlock()
 	one.mu.Lock()
@@ -284,7 +247,6 @@ func (one *One) ReloadVersion(cfg *KoneConfig, revision uint64) error {
 		return err
 	}
 	one.policy.Store(&runtimeSnapshot{version: old.version + 1, configVersion: revision, cfg: cfg, rule: rule, outbounds: p, geoIP: old.geoIP, previousGeoIP: old.previousGeoIP})
-	one.smart.invalidate()
 	one.health.invalidate()
 	one.clearDirectDNSCaches()
 	return nil

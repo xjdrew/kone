@@ -31,7 +31,7 @@ func TestCaptureStartAutomaticallyMaintainsSafePreviousRecords(t *testing.T) {
 			if recorded {
 				require.NoError(t, c.recordRecoveryDevice("previous-safe-start", "kone-nonexistent-automatic-recovery", 2147483647))
 			}
-			require.Equal(t, "paused", c.State().State)
+			require.Equal(t, "paused", c.State().DataState)
 			require.True(t, c.Readiness(t.Context()).Ready)
 			var callers sync.WaitGroup
 			for range 2 {
@@ -39,8 +39,8 @@ func TestCaptureStartAutomaticallyMaintainsSafePreviousRecords(t *testing.T) {
 			}
 			callers.Wait()
 			require.Equal(t, int32(1), factoryCalls.Load(), "concurrent start requests share one capture epoch")
-			require.Equal(t, "running", c.State().State)
-			current, err := c.readRecoveryJournal(false)
+			require.Equal(t, "running", c.State().DataState)
+			current, err := c.readRecoveryJournal()
 			require.NoError(t, err)
 			require.NotEqual(t, "previous-safe-start", current.RunID)
 			require.NoError(t, c.Pause(t.Context()))
@@ -84,7 +84,7 @@ func TestCaptureStartPreservesUnverifiableRecordsAndLogsEvidence(t *testing.T) {
 			before, err := os.ReadFile(c.journalPath())
 			require.NoError(t, err)
 			require.ErrorIs(t, c.Start(t.Context()), errAutomaticRecovery)
-			require.Equal(t, "paused", c.State().State)
+			require.Equal(t, "paused", c.State().DataState)
 			require.Equal(t, int32(0), factoryCalls.Load())
 			after, err := os.ReadFile(c.journalPath())
 			require.NoError(t, err)

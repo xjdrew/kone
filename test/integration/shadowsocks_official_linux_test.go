@@ -152,7 +152,7 @@ func TestOfficialShadowsocksRustInterop(t *testing.T) {
 			server := fmt.Sprintf("127.0.0.1:%d", 41080+index)
 			echo := officialEchoServer(t)
 			_, port, _ := net.SplitHostPort(echo.tcp.Addr().String())
-			p, err := proxy.FromUrl("ss://" + url.UserPassword(method, "kone-ci-only-fixture").String() + "@" + server)
+			p, err := proxy.FromURL("ss://" + url.UserPassword(method, "kone-ci-only-fixture").String() + "@" + server)
 			require.NoError(t, err)
 			dial := func(ctx context.Context, network, address string) (net.Conn, error) {
 				require.Equal(t, server, address, "only the literal proxy endpoint may be dialed by the client")
@@ -180,7 +180,7 @@ func TestOfficialShadowsocksRustInterop(t *testing.T) {
 				_, resolved := queries.Load(dns.Fqdn(name))
 				require.True(t, resolved, "the official server must resolve the original domain using its private DNS")
 			}
-			bad, err := proxy.FromUrl("ss://" + url.UserPassword(method, "incorrect-ci-fixture").String() + "@" + server)
+			bad, err := proxy.FromURL("ss://" + url.UserPassword(method, "incorrect-ci-fixture").String() + "@" + server)
 			require.NoError(t, err)
 			beforeTCP, beforeUDP := echo.tcpBytes.Load(), echo.udpBytes.Load()
 			for _, network := range []string{"tcp", "udp"} {

@@ -77,5 +77,5 @@ func TestBareTargetsPersistAndUsePort80ThroughActualProxyProtocol(t *testing.T) 
 	require.NoError(t, err)
 	require.NoError(t, conn.Close())
 	require.Equal(t, "library.example:80", <-targets)
-	require.Equal(t, "paused", manager.State().State)
+	require.Equal(t, "paused", manager.State().DataState)
 }

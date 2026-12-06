@@ -43,6 +43,9 @@ func (e *fakeNetworkEngine) CaptureDeviceIdentity() (string, int, bool) {
 }
 func (e *fakeNetworkEngine) Ready() <-chan struct{} { return e.ready }
 
+func (e *fakeNetworkEngine) ProbeDiagnosticRequestVersion(ctx context.Context, outbound, target string, options kone.DiagnosticOptions, version uint64) (kone.DiagnosticResult, error) {
+	return e.ProbeDiagnosticVersion(ctx, outbound, target, options.TLS, version)
+}
 func (e *fakeNetworkEngine) ProbeDiagnosticVersion(ctx context.Context, outbound, target string, tls bool, version uint64) (kone.DiagnosticResult, error) {
 	e.mu.Lock()
 	probe := e.probe
@@ -132,10 +135,9 @@ func startRemote(t *testing.T, remote *RemoteEngine) <-chan error {
 func TestRemoteHelperReportsRealSnapshotsAndPreservesFinalEvidence(t *testing.T) {
 	remote, _, helperDone := helperHarness(t, false)
 	done := startRemote(t, remote)
-	traffic, graph, err := remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{Metric: "cumulative"})
+	traffic, err := remote.TrafficData(kone.TrafficQuery{})
 	require.NoError(t, err)
 	require.Equal(t, uint64(40), traffic.Totals.Bytes)
-	require.Equal(t, float64(40), graph.Total)
 	require.False(t, traffic.Frozen)
 	require.Len(t, traffic.Records, 1)
 	record, ok, err := remote.FlowRecord(traffic.Records[0].ID)
@@ -163,10 +165,9 @@ func TestRemoteHelperReportsRealSnapshotsAndPreservesFinalEvidence(t *testing.T)
 	case <-time.After(time.Second):
 		t.Fatal("helper did not exit after normal parent shutdown")
 	}
-	traffic, graph, err = remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{Metric: "cumulative"})
+	traffic, err = remote.TrafficData(kone.TrafficQuery{})
 	require.NoError(t, err)
 	require.True(t, traffic.Frozen)
-	require.True(t, graph.Frozen)
 	require.Equal(t, uint64(40), traffic.Totals.Bytes)
 	require.Zero(t, traffic.Totals.Active)
 	*traffic.Records[0].EndedAt = time.Unix(0, 0)
@@ -174,15 +175,13 @@ func TestRemoteHelperReportsRealSnapshotsAndPreservesFinalEvidence(t *testing.T)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.NotEqual(t, time.Unix(0, 0), *record.EndedAt)
-	_, _, err = remote.TrafficData(kone.TrafficQuery{Protocol: "udp"}, kone.SankeyOptions{})
-	require.ErrorContains(t, err, "stopped")
+	_, err = remote.TrafficData(kone.TrafficQuery{Protocol: "udp"})
+	require.NoError(t, err)
 	require.NoError(t, remote.ClearObservation())
-	traffic, graph, err = remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{Metric: "cumulative"})
+	traffic, err = remote.TrafficData(kone.TrafficQuery{})
 	require.NoError(t, err)
 	require.Empty(t, traffic.Records)
 	require.Equal(t, uint64(40), traffic.Totals.Bytes)
-	require.Equal(t, float64(40), graph.Total)
-	require.True(t, graph.Paths[0].Other)
 }
 
 func TestParentDisconnectionCancelsStartupAndRestoresHelper(t *testing.T) {
@@ -247,7 +246,7 @@ func TestRemoteGuardsAndCredentialRedaction(t *testing.T) {
 	require.Error(t, remote.SetGeoIPDatabase(nil))
 	require.Error(t, remote.SetCaptureRecorder(nil))
 	require.Error(t, remote.ReloadVersion(nil, 1))
-	_, _, err = remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{})
+	_, err = remote.TrafficData(kone.TrafficQuery{})
 	require.Error(t, err)
 	require.NotContains(t, helperError(errors.New("dial https://user:password@proxy:443 failed")), "password")
 	selected := make(chan int, 3)
@@ -291,7 +290,7 @@ func TestRemoteDiagnosticUsesRunningRevisionAndCancelKeepsCaptureAlive(t *testin
 	case <-time.After(time.Second):
 		t.Fatal("helper did not cancel its diagnostic")
 	}
-	traffic, _, err := remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{})
+	traffic, err := remote.TrafficData(kone.TrafficQuery{})
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), traffic.Totals.Active, "canceling one diagnostic cannot stop business capture")
 	require.NoError(t, remote.Close())
@@ -341,7 +340,7 @@ func TestRemoteCleanupFailureCannotProduceAConfirmedFinalArchive(t *testing.T) {
 	done := startRemote(t, remote)
 	require.ErrorContains(t, remote.Close(), "restoration was not confirmed")
 	require.Error(t, <-done)
-	_, _, err := remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{})
+	_, err := remote.TrafficData(kone.TrafficQuery{})
 	require.Error(t, err, "failed cleanup cannot be represented as a clean frozen snapshot")
 	select {
 	case err := <-helperDone:

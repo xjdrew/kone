@@ -36,7 +36,7 @@ func TestDisabledOutboundNeverDialsFallsBackOrBypassesRules(t *testing.T) {
 		cfg.Outbounds = config
 		cfg.Rule = []RuleConfig{{Schema: "FINAL", Outbound: "office"}}
 		require.NoError(t, cfg.Validate(), "rules may keep referencing disabled outbounds")
-		decision, err := ExplainRouting(cfg, "example.com", "tcp", 443)
+		decision, err := ExplainRouting(cfg, "203.0.113.9", "tcp", 443)
 		require.ErrorIs(t, err, ErrOutboundDisabled)
 		require.Equal(t, "office", decision.Outbound)
 		require.Empty(t, decision.EffectiveOutbound)

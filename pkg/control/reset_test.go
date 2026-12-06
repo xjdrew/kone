@@ -38,8 +38,6 @@ func TestResetConfigurationRestoresAllManagedDefaults(t *testing.T) {
 	requestValue.Config["core"].(map[string]any)["auto-route"] = true
 	requestValue.Config["core"].(map[string]any)["outbound-interface"] = "fixture-uplink"
 	requestValue.Config["outbounds"] = []map[string]any{{"name": "proxy", "url": "socks5://user:secret@127.0.0.1:1080"}}
-	confirmed := true
-	requestValue.DirectOnlyConfirmed = &confirmed
 	_, err := c.Save(requestValue)
 	require.NoError(t, err)
 	installResetGeoIP(t, c)
@@ -54,11 +52,10 @@ func TestResetConfigurationRestoresAllManagedDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), value["version"])
 	require.Equal(t, false, value["applied"])
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.False(t, c.State().CaptureLocked)
 	require.Equal(t, Inbound{ID: "tun-main", Name: "TUN", Enabled: true}, c.doc.Inbound)
 	require.Equal(t, jsonConfig(managementDefaults()), jsonConfig(c.doc.Config))
-	require.False(t, c.doc.DirectOnlyConfirmed)
 	require.Empty(t, c.doc.Config.Outbounds)
 	require.Equal(t, []string{"info", "info"}, levels)
 	require.Equal(t, false, c.LANStatus()["enabled"])
@@ -114,7 +111,7 @@ func TestResetConfigurationRejectsActiveAndUnrecoveredCapture(t *testing.T) {
 			c.state = state
 			_, err := c.ResetConfiguration(t.Context(), c.doc.Version)
 			require.NoError(t, err)
-			require.Equal(t, "paused", c.State().State)
+			require.Equal(t, "paused", c.State().DataState)
 		})
 	}
 }
@@ -231,7 +228,7 @@ func TestResetConfigurationCannotRaceCaptureStartup(t *testing.T) {
 	require.NoError(t, <-started)
 	require.ErrorIs(t, <-reset, ErrCaptureLocked)
 	require.Equal(t, base, c.State().SavedVersion)
-	require.Equal(t, "running", c.State().State)
+	require.Equal(t, "running", c.State().DataState)
 	require.NoError(t, c.Pause(t.Context()))
 }
 
@@ -245,7 +242,7 @@ func TestResetConfigurationRepairsDamagedSettingsAndPreservesOriginal(t *testing
 	_, err := c.ResetConfiguration(t.Context(), c.State().SavedVersion)
 	require.NoError(t, err)
 	require.Empty(t, c.State().ConfigError)
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 	require.Equal(t, jsonConfig(managementDefaults()), jsonConfig(c.doc.Config))
 	files, err := filepath.Glob(path + ".broken-*")
 	require.NoError(t, err)

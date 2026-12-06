@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/xjdrew/kone/pkg/internal/atomicfile"
 )
 
 type repositoryManifest struct {
@@ -80,7 +82,7 @@ func ResetBuiltin(directory string) error {
 	if err != nil {
 		return err
 	}
-	return writeRepositoryFile(filepath.Join(directory, "manifest.json"), data)
+	return atomicfile.Write(filepath.Join(directory, "manifest.json"), data)
 }
 
 func readRepositoryManifest(directory string) (repositoryManifest, error) {
@@ -197,30 +199,6 @@ func (r *Repository) Previous() *Database {
 	return r.previous
 }
 
-func writeRepositoryFile(path string, data []byte) error {
-	directory := filepath.Dir(path)
-	file, err := os.CreateTemp(directory, ".geoip-*")
-	if err != nil {
-		return err
-	}
-	name := file.Name()
-	defer os.Remove(name)
-	defer file.Close()
-	if err := file.Chmod(0600); err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
-}
-
 func (r *Repository) publish(current, previous *Database) error {
 	manifest := repositoryManifest{Format: 1, Current: repositoryKey(current), Previous: repositoryKey(previous)}
 	for _, database := range []*Database{current, previous} {
@@ -236,7 +214,7 @@ func (r *Repository) publish(current, previous *Database) error {
 	if err != nil {
 		return err
 	}
-	if err := writeRepositoryFile(filepath.Join(r.directory, "manifest.json"), data); err != nil {
+	if err := atomicfile.Write(filepath.Join(r.directory, "manifest.json"), data); err != nil {
 		return err
 	}
 	oldCurrent, oldPrevious := r.current, r.previous
@@ -288,7 +266,7 @@ func (r *Repository) install(database *Database) (*Database, error) {
 		return r.current, nil
 	}
 	path := filepath.Join(r.directory, database.metadata.SHA256+databaseExtension(database))
-	if err := writeRepositoryFile(path, database.data); err != nil {
+	if err := atomicfile.Write(path, database.data); err != nil {
 		return nil, err
 	}
 	if err := r.publish(database, r.current); err != nil {

@@ -18,7 +18,7 @@ import (
 func TestProxyFailureStagesUseProtocolEvidence(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusProxyAuthRequired) }))
 	defer server.Close()
-	p, err := FromUrl(server.URL)
+	p, err := FromURL(server.URL)
 	require.NoError(t, err)
 	_, err = p.DialContext(context.Background(), "tcp", "example.com:443")
 	require.Error(t, err)
@@ -26,7 +26,7 @@ func TestProxyFailureStagesUseProtocolEvidence(t *testing.T) {
 	require.Contains(t, err.Error(), "407")
 	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer tlsServer.Close()
-	p, err = FromUrl(tlsServer.URL)
+	p, err = FromURL(tlsServer.URL)
 	require.NoError(t, err)
 	_, err = p.DialContext(context.Background(), "tcp", "example.com:443")
 	require.Error(t, err)
@@ -34,7 +34,7 @@ func TestProxyFailureStagesUseProtocolEvidence(t *testing.T) {
 	var verification *tls.CertificateVerificationError
 	require.ErrorAs(t, err, &verification, "certificate errors retain their original identity")
 	want := errors.New("transport failure")
-	p, err = FromUrl("http://127.0.0.1:8080")
+	p, err = FromURL("http://127.0.0.1:8080")
 	require.NoError(t, err)
 	_, err = p.DialContextVia(context.Background(), "tcp", "example.com:443", func(context.Context, string, string) (net.Conn, error) { return nil, want })
 	require.Equal(t, StageConnect, ErrorStage(err))
@@ -68,7 +68,7 @@ func TestSOCKSAuthenticationStageFromWireReplies(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			left, right := net.Pipe()
 			defer right.Close()
-			p, err := FromUrl("socks5://alice:private-password@127.0.0.1:8080")
+			p, err := FromURL("socks5://alice:private-password@127.0.0.1:8080")
 			require.NoError(t, err)
 			_, err = p.DialContextVia(context.Background(), "tcp", "example.com:443", func(context.Context, string, string) (net.Conn, error) {
 				return scriptedAuthConn{Conn: left, response: strings.NewReader(string(tc.reply))}, nil
@@ -92,11 +92,11 @@ func TestStageErrorPreservesTimeoutAndShadowsocksEvidenceBoundary(t *testing.T) 
 	require.ErrorIs(t, err, want)
 	require.Same(t, err, atStage(StageHandshake, err))
 	require.Nil(t, atStage(StageConnect, nil))
-	ss, err := FromUrl("ss://aes-128-gcm:secret@127.0.0.1:8388")
+	ss, err := FromURL("ss://aes-128-gcm:secret@127.0.0.1:8388")
 	require.NoError(t, err)
 	require.False(t, ss.TargetAcknowledged())
 	for _, url := range []string{"http://127.0.0.1:8080", "https://127.0.0.1:8080", "socks5://127.0.0.1:1080"} {
-		p, err := FromUrl(url)
+		p, err := FromURL(url)
 		require.NoError(t, err)
 		require.True(t, p.TargetAcknowledged())
 	}

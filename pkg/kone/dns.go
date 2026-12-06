@@ -11,20 +11,21 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/xjdrew/kone/pkg/connectionhealth"
 )
 
 const (
-	DnsDefaultPort         = 53
-	DnsDefaultTtl          = 600
-	DnsDefaultPacketSize   = 4096
-	DnsDefaultReadTimeout  = 5
-	DnsDefaultWriteTimeout = 5
+	DNSDefaultPort         = 53
+	DNSDefaultTTL          = 600
+	DNSDefaultPacketSize   = 4096
+	DNSDefaultReadTimeout  = 5
+	DNSDefaultWriteTimeout = 5
 )
 
 var ErrResolve = errors.New("DNS resolution failed")
 var ErrDNSBusy = errors.New("DNS resolver concurrency limit reached")
 
-type Dns struct {
+type DNS struct {
 	one           *One
 	server        *dns.Server
 	tcpServer     *dns.Server
@@ -49,14 +50,14 @@ type dnsRouteClients struct {
 	device   string
 }
 
-func (d *Dns) Resolve(domain string) (*dns.Msg, error) {
+func (d *DNS) Resolve(domain string) (*dns.Msg, error) {
 	return d.ResolveContext(context.Background(), domain)
 }
-func (d *Dns) ResolveContext(ctx context.Context, domain string) (*dns.Msg, error) {
+func (d *DNS) ResolveContext(ctx context.Context, domain string) (*dns.Msg, error) {
 	return d.ResolveTypeContext(ctx, domain, dns.TypeA)
 }
 
-func (d *Dns) ResolveTypeContext(ctx context.Context, domain string, kind uint16) (*dns.Msg, error) {
+func (d *DNS) ResolveTypeContext(ctx context.Context, domain string, kind uint16) (*dns.Msg, error) {
 	r := new(dns.Msg)
 	r.SetQuestion(dns.Fqdn(domain), kind)
 	meta := &dnsQueryMeta{Origin: DNSOriginInternal}
@@ -72,11 +73,11 @@ func (d *Dns) ResolveTypeContext(ctx context.Context, domain string, kind uint16
 	return msg, err
 }
 
-func (d *Dns) setDialer(dialer *net.Dialer) { d.client.Dialer = dialer; d.tcpClient.Dialer = dialer }
+func (d *DNS) setDialer(dialer *net.Dialer) { d.client.Dialer = dialer; d.tcpClient.Dialer = dialer }
 
 // Every exchange owns its connection and message. Close on cancellation as
 // miekg/dns honors deadlines but otherwise cannot interrupt an active read.
-func (d *Dns) exchange(ctx context.Context, client *dns.Client, server string, r *dns.Msg) (*dns.Msg, error) {
+func (d *DNS) exchange(ctx context.Context, client *dns.Client, server string, r *dns.Msg) (*dns.Msg, error) {
 	conn, err := client.DialContext(ctx, server)
 	if err != nil {
 		return nil, err
@@ -99,7 +100,7 @@ type dnsLookupResult struct {
 	server, transport string
 }
 
-func (d *Dns) lookup(ctx context.Context, server string, r *dns.Msg, routeKey ...string) dnsLookupResult {
+func (d *DNS) lookup(ctx context.Context, server string, r *dns.Msg, routeKey ...string) dnsLookupResult {
 	result := dnsLookupResult{server: server, transport: "udp"}
 	udp, tcp := d.client, d.tcpClient
 	if len(routeKey) > 0 {
@@ -126,7 +127,7 @@ func (d *Dns) lookup(ctx context.Context, server string, r *dns.Msg, routeKey ..
 	return result
 }
 
-func (d *Dns) resolve(parent context.Context, r *dns.Msg) (*dns.Msg, error) {
+func (d *DNS) resolve(parent context.Context, r *dns.Msg) (*dns.Msg, error) {
 	if r == nil || len(r.Question) != 1 {
 		return nil, errors.New("DNS query must contain exactly one question")
 	}
@@ -228,94 +229,13 @@ func (d *Dns) resolve(parent context.Context, r *dns.Msg) (*dns.Msg, error) {
 	return nil, errors.Join(append([]error{ErrResolve}, failures...)...)
 }
 
-func (d *Dns) doIPv4Query(r *dns.Msg) (*dns.Msg, error) {
+func (d *DNS) doIPv4Query(r *dns.Msg) (*dns.Msg, error) {
 	return d.query(d.ctx, d.one.policy.Load(), r)
-}
-func (d *Dns) query(ctx context.Context, s *runtimeSnapshot, r *dns.Msg) (*dns.Msg, error) {
-	if s.rule.layered {
-		return d.queryLayered(ctx, s, r)
-	}
-	domain := normalizeDomain(r.Question[0].Name)
-	table := d.one.dnsTable
-	if r.Question[0].Qtype == dns.TypeAAAA {
-		table = d.one.dnsTable6
-	}
-	if table == nil {
-		return d.queryWithoutIPv6(ctx, s, r)
-	}
-	record := table.Get(domain)
-	policy := s.rule.Proxy(domain)
-	refreshed := false
-	if record != nil && record.resolved != nil && !record.resolutionFresh(time.Now()) {
-		if s.rule.OutboundType(policy) == OutboundReject {
-			// A refused domain needs no speculative lookup. Expired address
-			// evidence cannot override the current domain-only refusal.
-			record.resolved, record.RealIP = nil, nil
-		} else {
-			if err := d.refreshResolution(ctx, table, record, r); err != nil {
-				return nil, err
-			}
-			refreshed = true
-		}
-	}
-	if record != nil {
-		policy = s.rule.ProxyDNS(domain, record.resolved)
-	}
-	if s.rule.OutboundType(policy) == OutboundReject {
-		reply := new(dns.Msg)
-		reply.SetRcode(r, dns.RcodeRefused)
-		return reply, nil
-	}
-	if s.rule.OutboundType(policy) != OutboundDirect {
-		if record == nil {
-			record = table.Set(domain, policy)
-		}
-		if record == nil {
-			return nil, errors.New("virtual IP pool exhausted")
-		}
-		if meta, _ := ctx.Value(dnsMetaKey{}).(*dnsQueryMeta); meta != nil {
-			meta.Cache = "fake-ip"
-			meta.Virtual = []string{record.IP.String()}
-			if record.RealIP != nil {
-				meta.Real = []string{record.RealIP.String()}
-			}
-		}
-		return record.Answer(r), nil
-	}
-	var msg *dns.Msg
-	var err error
-	if refreshed {
-		msg = record.resolved.Copy()
-	} else {
-		msg, err = d.resolve(ctx, r)
-	}
-	if err != nil || len(msg.Answer) == 0 {
-		return msg, err
-	}
-	policy = s.rule.ProxyDNS(domain, msg)
-	if s.rule.OutboundType(policy) == OutboundReject {
-		reply := new(dns.Msg)
-		reply.SetRcode(r, dns.RcodeRefused)
-		return reply, nil
-	}
-	if s.rule.OutboundType(policy) != OutboundDirect {
-		record = table.Set(domain, policy)
-		if record == nil {
-			return nil, errors.New("virtual IP pool exhausted")
-		}
-		table.SetRealIP(domain, msg)
-		if meta, _ := ctx.Value(dnsMetaKey{}).(*dnsQueryMeta); meta != nil {
-			meta.Virtual = []string{record.IP.String()}
-			meta.Real = dnsAddresses(msg)
-		}
-		return record.Answer(r), nil
-	}
-	return msg, nil
 }
 
 // HandleQuery is shared by owned UDP/TCP listeners and sing-tun's DNS callback.
 // Every client request reads one policy generation and creates one DNS event.
-func (d *Dns) HandleQuery(ctx context.Context, r *dns.Msg, transport, source string) (*dns.Msg, error) {
+func (d *DNS) HandleQuery(ctx context.Context, r *dns.Msg, transport, source string) (*dns.Msg, error) {
 	if r == nil || len(r.Question) != 1 {
 		return nil, errors.New("DNS query must contain exactly one question")
 	}
@@ -365,16 +285,13 @@ func (d *Dns) HandleQuery(ctx context.Context, r *dns.Msg, transport, source str
 			reason = "dns_failed"
 			status = "failed"
 		}
-		d.one.health.offer(healthEvent{domain: normalizeDomain(r.Question[0].Name), scope: meta.Route, reason: reason, version: s.version, message: evidence, result: HealthResult{Protocol: "dns", DNSCode: dnsCode, Message: messageText, Source: "business", Status: status, Stage: "dns", Time: start, DurationMS: time.Since(start).Milliseconds()}})
+		d.one.health.offer(healthEvent{domain: normalizeDomain(r.Question[0].Name), scope: meta.Route, reason: reason, version: s.version, message: evidence, result: connectionhealth.Result{Protocol: "dns", DNSCode: dnsCode, Message: messageText, Source: "business", Status: status, Stage: "dns", Time: start, DurationMS: time.Since(start).Milliseconds()}})
 	}
 
-	if err == nil && meta.Origin == DNSOriginBusiness {
-		d.one.smart.observe(s, normalizeDomain(r.Question[0].Name), meta)
-	}
 	return msg, err
 }
 
-func (d *Dns) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
+func (d *DNS) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	if r == nil {
 		return
 	}
@@ -406,11 +323,11 @@ func (d *Dns) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	w.WriteMsg(msg)
 }
 
-func NewDns(one *One, cfg DNSConfig) (*Dns, error) {
+func NewDNS(one *One, cfg DNSConfig) (*DNS, error) {
 	if cfg.SystemContext.RequireManual {
 		return nil, errors.New("system DNS context requires explicit dns.servers/dns.rules before capture")
 	}
-	d := &Dns{one: one, ctx: context.Background(), history: newDNSHistory(int(cfg.HistoryLimit), time.Duration(cfg.HistoryRetention)*time.Second), cache: newDNSResponseCache(int(cfg.CacheLimit)), pending: make(chan struct{}, 64)}
+	d := &DNS{one: one, ctx: context.Background(), history: newDNSHistory(int(cfg.HistoryLimit), time.Duration(cfg.HistoryRetention)*time.Second), cache: newDNSResponseCache(int(cfg.CacheLimit)), pending: make(chan struct{}, 64)}
 	d.routeClients = map[string]dnsRouteClients{}
 	d.systemContext = cloneDNSSystemContext(cfg.SystemContext)
 	d.forceTCP = cfg.SystemContext.UseTCP

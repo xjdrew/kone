@@ -7,9 +7,8 @@
 # 日志格式：text 或 json，均输出到 stderr。
 # log-format = "text"
 
-# 可选基础策略元数据；省略保持旧配置行为，管理新配置默认 direct-first。
+# 可选基础策略元数据；省略使用自定义规则，管理新配置默认 direct-first。
 # [policy]
-# rule-version = 1 # legacy ordered rules; 2: protection, domain, IP, FINAL
 # preferred-proxy-id = "" # stable [[outbounds]].id, shared by Global FINAL and Smart
 # mode = "direct-first" # direct-first / proxy-first / custom；须与无条件 FINAL 一致
 # ipv4-only = false # proxy-first 默认覆盖可用 IPv6；仅 IPv4 时须显式 true
@@ -20,7 +19,6 @@
 # lan-defaults-initialized = false
 
 # [policy.smart]
-# enabled = false # 兼容一期建议设置；不授予自动选择权限
 # auto-enabled = false # 新的临时出口选择授权；默认关闭，监控仍运行
 # candidates = ["office-proxy"] # 可选，稳定出站 ID；最多 16 个
 # allow-direct = false # 全局代理回退直连须显式允许
@@ -66,7 +64,6 @@ stack = "system"
 # Gate 监听的本机地址，通常选择局域网网卡 IP；避免 0.0.0.0:53 与系统 stub 端口冲突。
 # listen-address = "192.168.1.2"
 # 兼容旧配置的开关；显式 mode 优先，界面不再使用此开关。
-# system = false
 # Host：Linux 优先 resolved；其他 Linux 临时替换本机 resolv.conf 入口，停止后恢复原文件/符号链接。
 # macOS 使用临时解析服务，Windows 使用自有 NRPT；启动前固定原始上游，避免回环。
 # 上游省略或 [] 时读取系统 DNS。Host/Gate 获取不到时告警并使用 Google/Cloudflare 公共默认值。

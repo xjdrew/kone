@@ -18,7 +18,7 @@ func syntheticIPv6Engine(t *testing.T) *One {
 	cleanProxyEnv(t)
 	one := testEngine(t)
 	snapshot := *one.policy.Load()
-	snapshot.cfg = cloneConfig(snapshot.cfg)
+	snapshot.cfg = snapshot.cfg.Clone()
 	snapshot.cfg.Core.IPv6Network = "fd7a:203::1/120"
 	one.policy.Store(&snapshot)
 	one.initIPv6(snapshot.cfg.Core)
@@ -75,7 +75,7 @@ func TestIPv6ConfigurationBoundsAndPlatformAdmission(t *testing.T) {
 
 func TestIPv6PoolBoundsAndPinnedAAAARecords(t *testing.T) {
 	ip, subnet, _ := net.ParseCIDR("fd7a:203::1/120")
-	table := NewDnsTable(ip, subnet)
+	table := NewDNSTable(ip, subnet)
 	table.ipPool.reserve(netip.MustParseAddr("fd7a:203::2"))
 	require.Equal(t, 255, table.ipPool.Capacity())
 	record := table.Set("same.example", "office")
@@ -106,7 +106,7 @@ func TestIPv6PoolBoundsAndPinnedAAAARecords(t *testing.T) {
 	table.recordsLock.Unlock()
 	table.clearExpiredDomain(time.Now())
 	require.Nil(t, table.Get(record.Hostname))
-	pool := NewDnsIPPool(netip.MustParsePrefix("fd7a:204::1/120"))
+	pool := NewDNSIPPool(netip.MustParsePrefix("fd7a:204::1/120"))
 	pool.reserve(netip.MustParseAddr("fd7a:204::2"))
 	for range 253 {
 		address := pool.Alloc("same")
@@ -116,7 +116,7 @@ func TestIPv6PoolBoundsAndPinnedAAAARecords(t *testing.T) {
 	require.False(t, pool.Alloc("full").IsValid())
 	require.False(t, pool.Contains(netip.MustParseAddr("fd7a:205::1")))
 	require.False(t, pool.Contains(netip.MustParseAddr("192.0.2.1")))
-	require.Equal(t, DnsIPPoolMaxSpace, NewDnsIPPool(netip.MustParsePrefix("fd7a:204::1/64")).Capacity())
+	require.Equal(t, DNSIPPoolMaxSpace, NewDNSIPPool(netip.MustParsePrefix("fd7a:204::1/64")).Capacity())
 }
 
 func TestAAAAFakeIPPolicyAndFamilyCorrectFlowResolution(t *testing.T) {
@@ -142,9 +142,9 @@ func TestAAAAFakeIPPolicyAndFamilyCorrectFlowResolution(t *testing.T) {
 	require.NoError(t, one.Reload(cfg))
 	address, outbound, err := one.flows.destination(context.Background(), one.policy.Load(), destination, true)
 	require.NoError(t, err)
-	require.Equal(t, "dual.example:443", address)
+	require.Equal(t, "[2001:db8::9]:443", address)
 	require.Equal(t, "B", outbound)
-	one.dnsTable6.SetRealIP("dual.example", &dns.Msg{Answer: []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Ttl: 60}, AAAA: net.ParseIP("2001:db8::9")}}})
+	one.dnsTable6.SetRealIP("dual.example", testDNSAnswer(new(dns.Msg).SetQuestion("dual.example.", dns.TypeAAAA)))
 	cfg.Rule[0].Outbound = BuiltinDirect
 	require.NoError(t, one.Reload(cfg))
 	address, outbound, err = one.flows.destination(context.Background(), one.policy.Load(), destination, true)

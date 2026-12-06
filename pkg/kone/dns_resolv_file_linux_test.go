@@ -197,7 +197,7 @@ func TestHostDNSFileLeaseFollowsCaptureLifecycle(t *testing.T) {
 	one := lifecycleEngine(t, network, new(loopSockets))
 	one.network = &fixtureFileDNSNetwork{network, store}
 	snapshot := *one.policy.Load()
-	snapshot.cfg = cloneConfig(snapshot.cfg)
+	snapshot.cfg = snapshot.cfg.Clone()
 	snapshot.cfg.DNS.Mode = "host"
 	one.policy.Store(&snapshot)
 	t.Cleanup(func() { _ = one.Close() })

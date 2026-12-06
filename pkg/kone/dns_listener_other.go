@@ -6,4 +6,4 @@ func validateDNSListenerUpstreams(_ CoreConfig, cfg DNSConfig) error {
 	return validateGateDNSUpstreams(cfg)
 }
 
-func configureDNSListenerFamilies(*Dns) {}
+func configureDNSListenerFamilies(*DNS) {}

@@ -52,6 +52,7 @@ flowchart LR
 | `cmd/`、`pkg/application/` | 参数、GUI/CLI 分流、托盘动作；包内测试及 CLI 集成测试 |
 | `pkg/control/`、`pkg/desktop/` | 持久配置、权限、IPC、启停恢复；控制 API 与助手测试 |
 | `pkg/kone/`、`pkg/proxy/` | 转发、DNS、规则、观察和代理；包内回归及 `test/integration/` |
+| `pkg/connectionhealth/` | 健康记录、账本、保留、状态转换和存储；包内边界与镜像一致性测试 |
 | `pkg/geoip/`、`pkg/dnsconfig/`、`pkg/process/` | 数据、平台解析上下文和进程归属；平台边界测试 |
 | `web/src/` | React/TypeScript 页面、API、领域转换与图形；Bun 核心测试及 Playwright 浏览器验收 |
 | `pkg/locale/catalog/` | Web/桌面共用离线语言资源；增加 JSON 后构建自动发现 |
@@ -114,7 +115,7 @@ just ci coverage-check coverage-base.out coverage.out
 | --- | --- | --- |
 | 启停、DNS、恢复 | `pkg/control/*test.go`、`test/integration/` 的生命周期、系统 DNS、IPv6 用例 | VPN 组合、权限弹窗、休眠换网、物理网络 |
 | 规则与配置 | 控制版本冲突、撤销、临时规则、凭据保留；浏览器真实服务闭环 | 已缓存 Fake-IP 的应用行为 |
-| 观察与桑基图 | `observation_test.go`、`web/test/core.test.ts`、高基数钻取用例 | 长时负载、目标设备性能 |
+| 连接观察与独立计数 | `observation_test.go`、`web/test/core.test.ts`、高基数容量用例 | 长时负载、目标设备性能 |
 | 认证与移动管理 | `pkg/control/server_test.go`、`lan_test.go`、三浏览器自动化 | iOS/Android 证书信任、软键盘、锁屏与横竖屏 |
 | 桌面与安装 | AppKit/托盘、IPC、原生 TUN、安装包检查 | 干净机器安装、升级、卸载及签名信任 |
 | Shadowsocks | 独立 SIP004/SIP007 对端与固定官方服务端的 TCP/UDP 互操作 | 其他服务端、版本及网络环境 |

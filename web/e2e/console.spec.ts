@@ -23,7 +23,7 @@ test("@compat script errors retain navigation and print diagnostic context witho
       }),
     });
   });
-  await page.goto("/#/traffic?view=overview&target=private.example");
+  await page.goto("/#/traffic?target=private.example");
   const output = page.locator("main [role=alert] pre");
   await expect(output).toContainText("[KONE Web] Script error: TypeError:");
   const text = (await output.textContent())!;
@@ -65,7 +65,7 @@ test("@compat Traffic recovers from startup unavailability and null empty collec
       body: JSON.stringify(populated ? response : { ...response, records: null, total: 0 }),
     });
   });
-  await page.goto("/#/traffic?view=overview");
+  await page.goto("/#/traffic");
   await expect.poll(() => data.requests.some((request) => request.path === "/state")).toBe(true);
   await expect(page.locator(".errorToast")).toBeVisible();
   available = true;
@@ -84,11 +84,9 @@ test("@compat default direct routing starts immediately; only real blockers requ
   const data = await fixture(page);
   data.document.config.outbounds = [];
   data.document.config.rules = [{ id: "final", type: "FINAL", outbound: "direct" }];
-  data.document.direct_only_confirmed = false;
   data.readiness = {
     ready: true,
     direct_only: true,
-    direct_only_confirmed: false,
     checks: [],
     blockers: [],
     warnings: [],
@@ -215,7 +213,7 @@ test("traffic evidence creates one precise TCP rule and scoped undo restores it"
   page,
 }) => {
   const data = await fixture(page);
-  await page.goto("/#/traffic?view=connections");
+  await page.goto("/#/traffic");
   await page.getByRole("switch", { name: "Status", exact: true }).click();
   await page.getByRole("combobox", { name: "Outbound", exact: true }).selectOption("");
   const row = page.getByRole("row").filter({ hasText: "149.154.167.50:443" });
@@ -246,7 +244,7 @@ test("traffic evidence creates one precise TCP rule and scoped undo restores it"
 });
 test("DNS context stays unscoped and Telegram comparison disables TLS", async ({ page }) => {
   const data = await fixture(page);
-  await page.goto("/#/traffic?view=dns");
+  await page.goto("/#/dns");
   await page
     .getByRole("row")
     .filter({ hasText: "www.google.com" })
@@ -591,7 +589,7 @@ test("@compat Resolvers separates Host and Gate from automatic upstream selectio
   page,
 }) => {
   const data = await fixture(page);
-  data.state.state = "paused";
+  data.state.data_state = "paused";
   data.state.capture_locked = false;
   await page.goto("/#/settings?section=resolvers");
   await expect(page.getByRole("button", { name: "Host · this PC", exact: true })).toHaveAttribute(
@@ -607,7 +605,7 @@ test("@compat Resolvers separates Host and Gate from automatic upstream selectio
   await expect(page.getByLabel("Port", { exact: true })).toHaveValue("53");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => data.document.config.dns.mode).toBe("gate");
-  expect(data.document.config.dns.system).toBe(false);
+  expect(data.document.config.dns.mode).toBe("gate");
   expect(data.document.config.dns.servers ?? []).toEqual([]);
   data.dnsFallback = true;
   await page.getByRole("button", { name: "Refresh discovery", exact: true }).click();
@@ -622,7 +620,7 @@ test("@compat Resolvers separates Host and Gate from automatic upstream selectio
   await expect(servers).toHaveValue("192.168.40.53");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => data.document.config.dns.mode).toBe("host");
-  expect(data.document.config.dns.system).toBe(true);
+  expect(data.document.config.dns.mode).toBe("host");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -631,7 +629,6 @@ test("@compat health combines ports and saves an outbound choice without a probe
 }) => {
   const data = await fixture(page);
   data.state.data_state = "running";
-  data.state.state = "running";
   data.document.capture_locked = true;
   data.document.config.policy = undefined;
   data.document.config.rules[0]!.outbound = "direct";
@@ -686,20 +683,25 @@ test("@compat health combines ports and saves an outbound choice without a probe
       }
       if (body.action === "rule_applied") entry.status = "history";
     }
+    const status = new URL(route.request().url()).searchParams.get("status");
+    const entries = !status || status === "all" || status === entry.status ? [entry] : [];
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         status: "running",
         auto_enabled: false,
-        entries: [entry],
-        total: 1,
+        entries,
+        total: entries.length,
+        evicted: 1,
+        truncated: true,
         dropped: 0,
       }),
     });
   });
-  await page.goto("/#/traffic?view=overview");
+  await page.goto("/#/traffic");
   const health = page.getByRole("region", { name: "Connection health" });
   await expect(health.getByRole("button", { name: "www.google.com", exact: true })).toBeVisible();
+  await expect(health.getByText(/eviction does not mean recovery/)).toBeVisible();
   await expect(health.getByRole("columnheader", { name: "Port status", exact: true })).toHaveCount(
     1,
   );
@@ -784,9 +786,8 @@ test("@compat health combines ports and saves an outbound choice without a probe
   await health.getByRole("button", { name: "Pin as manual rule" }).click();
   await expect.poll(() => actions).toEqual(["rule_applied", "pin"]);
   entry.status = "attention";
-  data.document.config.policy = { "rule-version": 1 };
+  data.document.config.policy = { mode: "custom" };
   data.state.data_state = "paused";
-  data.state.state = "paused";
   await page.reload();
   const auto = health.getByRole("checkbox", {
     name: "Automatically select outbounds",
@@ -994,7 +995,7 @@ test("@compat DNS shows latest results by domain and expands retained history", 
       body: JSON.stringify({ status: { capacity: 512 }, queries }),
     }),
   );
-  await page.goto("/#/traffic?view=dns");
+  await page.goto("/#/dns");
   const table = page.getByRole("table").first();
   const rows = table.locator(":scope > tbody > tr");
   await expect(rows).toHaveCount(3);
@@ -1253,7 +1254,7 @@ test("@compat unified Traffic retains connection evidence and reveals runtime to
   page,
 }) => {
   const data = await fixture(page);
-  data.state.state = data.state.data_state = "running";
+  data.state.data_state = "running";
   const traffic = trafficFixture();
   data.state.totals = {
     ...traffic.totals,
@@ -1420,7 +1421,7 @@ test("@compat unapplied configuration appears only as a conditional top-bar acti
   page,
 }) => {
   const data = await fixture(page);
-  data.state.state = data.state.data_state = "running";
+  data.state.data_state = "running";
   data.state.running_version = data.state.saved_version;
   await page.goto("/#/outbounds");
   const apply = page
@@ -1438,7 +1439,7 @@ test("@compat unapplied configuration appears only as a conditional top-bar acti
 test("@compat DNS Live switch pauses and resumes polling", async ({ page }) => {
   const data = await fixture(page);
   const requests = () => data.requests.filter((r) => r.path === "/dns").length;
-  await page.goto("/#/traffic?view=dns");
+  await page.goto("/#/dns");
   const live = page.getByRole("switch", { name: "Live refresh", exact: true });
   await expect(live).toBeChecked();
   await expect.poll(requests).toBeGreaterThan(1);

@@ -42,7 +42,7 @@ func TestHelperCancellationDoesNotWaitForDeviceAcknowledgement(t *testing.T) {
 		service := &helperService{ctx: ctx, events: client, factory: func(*kone.KoneConfig) (NetworkEngine, error) { return fake, nil }}
 		done := make(chan error, 1)
 		go func() {
-			done <- service.Start(StartRequest{TOML: []byte("[dns]\nservers=['127.0.0.1:5353']\n"), Version: 1}, &Empty{})
+			done <- service.start(StartRequest{TOML: []byte("[dns]\nservers=['127.0.0.1:5353']\n"), Version: 1})
 		}()
 		<-callbacks.entered
 		cancel()
@@ -91,7 +91,7 @@ func TestHelperStopWaitsForRunFinalizationBeforeAcknowledgingCleanup(t *testing.
 		defer finish()
 		engine := &delayedExitEngine{fakeNetworkEngine: newFakeNetworkEngine(t, kone.DefaultConfig()), returning: make(chan struct{}), release: release}
 		service := &helperService{ctx: t.Context(), events: client, factory: func(*kone.KoneConfig) (NetworkEngine, error) { return engine, nil }}
-		require.NoError(t, service.Start(StartRequest{TOML: []byte("[dns]\nservers=['127.0.0.1:5353']\n"), Version: 1}, &Empty{}))
+		require.NoError(t, service.start(StartRequest{TOML: []byte("[dns]\nservers=['127.0.0.1:5353']\n"), Version: 1}))
 		stopped := make(chan error, 1)
 		go func() { stopped <- service.Stop(Empty{}, &StopReply{}) }()
 		<-engine.returning

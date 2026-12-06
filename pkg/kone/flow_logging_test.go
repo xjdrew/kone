@@ -126,6 +126,7 @@ func TestActualTCPFlowFailuresAreVisibleAtInfoAndNeverExposeCredentials(t *testi
 			}
 			one.policy.Load().outbounds.directDial = one.policy.Load().outbounds.dial
 			record := one.dnsTable.Set("example.com", "mono")
+			one.dnsTable.SetRealIP("example.com", layeredAnswer("example.com", "203.0.113.9"))
 			client, accepted := net.Pipe()
 			defer client.Close()
 			one.flows.NewConnectionEx(t.Context(), accepted, M.ParseSocksaddr("192.0.2.2:40000"), M.SocksaddrFromNet(&net.TCPAddr{IP: record.IP, Port: 443}), nil)
@@ -137,7 +138,7 @@ func TestActualTCPFlowFailuresAreVisibleAtInfoAndNeverExposeCredentials(t *testi
 			require.Equal(t, "ERROR", failure.Level)
 			require.Equal(t, "mono", failure.Attrs["outbound"])
 			require.Equal(t, "tcp", failure.Attrs["protocol"])
-			require.Equal(t, "example.com:443", failure.Attrs["target"])
+			require.Equal(t, "203.0.113.9:443", failure.Attrs["target"])
 			require.Equal(t, scenario.stage, failure.Attrs["stage"])
 			require.Equal(t, float64(73), failure.Attrs["config_version"])
 			data, err := json.Marshal(logs)

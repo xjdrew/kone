@@ -20,15 +20,14 @@ type ReadinessCheck struct {
 }
 
 type ReadinessReport struct {
-	Ready               bool             `json:"ready"`
-	SavedVersion        uint64           `json:"saved_version"`
-	DirectOnly          bool             `json:"direct_only"`
-	DirectOnlyConfirmed bool             `json:"direct_only_confirmed"`
-	Checks              []ReadinessCheck `json:"checks"`
-	Blockers            []ReadinessCheck `json:"blockers"`
-	Warnings            []ReadinessCheck `json:"warnings"`
-	Changes             []string         `json:"changes"`
-	Recovery            *RecoveryReport  `json:"recovery,omitempty"`
+	Ready        bool             `json:"ready"`
+	SavedVersion uint64           `json:"saved_version"`
+	DirectOnly   bool             `json:"direct_only"`
+	Checks       []ReadinessCheck `json:"checks"`
+	Blockers     []ReadinessCheck `json:"blockers"`
+	Warnings     []ReadinessCheck `json:"warnings"`
+	Changes      []string         `json:"changes"`
+	Recovery     *RecoveryReport  `json:"recovery,omitempty"`
 }
 
 func directOnly(cfg *kone.KoneConfig) bool {
@@ -53,7 +52,7 @@ func (c *Controller) Readiness(ctx context.Context) ReadinessReport {
 }
 
 func (c *Controller) readiness(ctx context.Context, doc Document, state, configError string) ReadinessReport {
-	report := ReadinessReport{Ready: true, SavedVersion: doc.Version, DirectOnly: directOnly(doc.Config), DirectOnlyConfirmed: doc.DirectOnlyConfirmed, Checks: []ReadinessCheck{}, Blockers: []ReadinessCheck{}, Warnings: []ReadinessCheck{}, Changes: []string{}}
+	report := ReadinessReport{Ready: true, SavedVersion: doc.Version, DirectOnly: directOnly(doc.Config), Checks: []ReadinessCheck{}, Blockers: []ReadinessCheck{}, Warnings: []ReadinessCheck{}, Changes: []string{}}
 	add := func(check ReadinessCheck) {
 		report.Checks = append(report.Checks, check)
 		if check.Severity == "error" {

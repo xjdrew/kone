@@ -142,11 +142,11 @@ func (h *dnsHistory) prune(now time.Time) {
 	}
 }
 
-func (d *Dns) Queries() []DNSQueryEvent { return d.history.snapshot(time.Now()) }
-func (d *Dns) ClearQueries()            { d.history.clear() }
-func (d *Dns) ClearCache()              { d.cache.clear() }
+func (d *DNS) Queries() []DNSQueryEvent { return d.history.snapshot(time.Now()) }
+func (d *DNS) ClearQueries()            { d.history.clear() }
+func (d *DNS) ClearCache()              { d.cache.clear() }
 
-func (d *Dns) recordQuery(request, reply *dns.Msg, err error, transport, source string, version uint64, start time.Time, meta *dnsQueryMeta) {
+func (d *DNS) recordQuery(request, reply *dns.Msg, err error, transport, source string, version uint64, start time.Time, meta *dnsQueryMeta) {
 	if request == nil || len(request.Question) != 1 {
 		return
 	}
@@ -234,12 +234,12 @@ func normalizeDNSSuffix(suffix string) string {
 	return normalizeDomain(suffix)
 }
 
-func (d *Dns) selectResolvers(name string) ([]string, string) {
+func (d *DNS) selectResolvers(name string) ([]string, string) {
 	servers, suffix, _, _ := d.selectResolverRoute(name)
 	return servers, suffix
 }
 
-func (d *Dns) selectResolverRoute(name string) ([]string, string, string, error) {
+func (d *DNS) selectResolverRoute(name string) ([]string, string, string, error) {
 	name = normalizeDomain(name)
 	best := -1
 	servers, suffix := d.nameservers, ""
@@ -264,7 +264,7 @@ func (d *Dns) selectResolverRoute(name string) ([]string, string, string, error)
 }
 
 // Maintain expires query records and caches even when no browser is connected.
-func (d *Dns) Maintain(ctx context.Context) error {
+func (d *DNS) Maintain(ctx context.Context) error {
 	timer := time.NewTicker(time.Second)
 	defer timer.Stop()
 	lastMappingSweep := time.Now()
@@ -346,7 +346,7 @@ func (one *One) DNSStatus() DNSRuntimeStatus {
 	status.SearchDomains = append([]string(nil), d.systemContext.SearchDomains...)
 	status.Warnings = append([]string(nil), d.systemContext.Warnings...)
 	status.IPv6 = one.dnsTable6 != nil
-	for _, table := range []*DnsTable{one.dnsTable, one.dnsTable6} {
+	for _, table := range []*DNSTable{one.dnsTable, one.dnsTable6} {
 		if table != nil {
 			status.FakeIPPools = append(status.FakeIPPools, table.ownershipStatus())
 		}

@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/xjdrew/kone/pkg/kone"
@@ -11,38 +10,19 @@ import (
 // and process identities do not. Immutable replacement keeps concurrent readers
 // from observing a partially redacted archive.
 func anonymousArchive(source *StopReply, clearDNS bool) *StopReply {
-	copy := cloneDesktopValue(*source)
-	traffic := &copy.Traffic.Traffic
+	copy := *source
+	copy.Traffic = source.Traffic.Clone()
+	copy.DNS = source.DNS.Clone()
+	traffic := &copy.Traffic
 	traffic.DroppedDetails += uint64(len(traffic.Records))
 	traffic.Records = []kone.FlowRecord{}
 	traffic.Total, traffic.NextCursor = 0, ""
 	traffic.Truncated, traffic.AnchorExpired = true, true
-	copy.Traffic.Sankey = anonymousGraph(copy.Traffic.Sankey)
-	copy.Cumulative = anonymousGraph(copy.Cumulative)
 	if clearDNS {
 		copy.DNS.Queries = []kone.DNSQueryEvent{}
 		copy.DNS.Status.CacheEntries = 0
 	}
 	return &copy
-}
-
-func anonymousGraph(graph kone.SankeySnapshot) kone.SankeySnapshot {
-	var connections uint64
-	for _, path := range graph.Paths {
-		connections += path.Connections
-	}
-	graph.Truncated, graph.AnchorExpired = true, true
-	graph.Nodes = []kone.SankeyNode{}
-	graph.Links = []kone.SankeyLink{}
-	path := kone.SankeyPath{ID: "other:unretained", Inbound: "other", RuleID: "other", RuleName: "Unretained history", EffectiveOutbound: "other", Target: "other", Value: graph.Total, Upload: graph.Upload, Download: graph.Download, Failures: graph.Failures, Connections: connections, Other: true}
-	for index, kind := range []string{"inbound", "rule", "outbound", "destination"} {
-		graph.Nodes = append(graph.Nodes, kone.SankeyNode{ID: "unretained:" + kind, Label: "Unretained history", Kind: kind, Column: index})
-	}
-	for index := 0; index < 3; index++ {
-		graph.Links = append(graph.Links, kone.SankeyLink{ID: fmt.Sprintf("unretained:%d", index), Source: graph.Nodes[index].ID, Target: graph.Nodes[index+1].ID, Value: graph.Total, PathIDs: []string{path.ID}})
-	}
-	graph.Paths = []kone.SankeyPath{path}
-	return graph
 }
 
 func (e *RemoteEngine) cachedArchive() (*StopReply, bool) {
@@ -51,7 +31,7 @@ func (e *RemoteEngine) cachedArchive() (*StopReply, bool) {
 	archive := e.archive
 	if e.closed && archive != nil {
 		now := time.Now()
-		traffic := archive.Traffic.Traffic
+		traffic := archive.Traffic
 		if !e.archiveAnonymous && traffic.RetentionSeconds > 0 {
 			cutoff := now.Add(-time.Duration(traffic.RetentionSeconds) * time.Second)
 			copy := *archive
@@ -68,17 +48,12 @@ func (e *RemoteEngine) cachedArchive() (*StopReply, bool) {
 			}
 			if len(kept) != len(traffic.Records) {
 				changed = true
-				copy.Traffic.Traffic.Records = kept
-				copy.Traffic.Traffic.Total = len(kept)
-				copy.Traffic.Traffic.NextCursor = ""
-				copy.Traffic.Traffic.DroppedDetails += uint64(len(traffic.Records) - len(kept))
-				copy.Traffic.Traffic.Truncated, copy.Traffic.Traffic.AnchorExpired = true, true
+				copy.Traffic.Records = kept
+				copy.Traffic.Total = len(kept)
+				copy.Traffic.NextCursor = ""
+				copy.Traffic.DroppedDetails += uint64(len(traffic.Records) - len(kept))
+				copy.Traffic.Truncated, copy.Traffic.AnchorExpired = true, true
 			}
-			var pruned bool
-			copy.Traffic.Sankey, pruned = copy.Traffic.Sankey.WithoutExpiredDetails(cutoff)
-			changed = changed || pruned
-			copy.Cumulative, pruned = copy.Cumulative.WithoutExpiredDetails(cutoff)
-			changed = changed || pruned
 			if changed {
 				archive = &copy
 			}
@@ -92,7 +67,7 @@ func (e *RemoteEngine) cachedArchive() (*StopReply, bool) {
 			}
 			if len(kept) != len(archive.DNS.Queries) {
 				copy := *archive
-				copy.DNS = cloneDesktopValue(archive.DNS)
+				copy.DNS = archive.DNS.Clone()
 				copy.DNS.Queries = kept
 				archive = &copy
 			}
@@ -100,4 +75,13 @@ func (e *RemoteEngine) cachedArchive() (*StopReply, bool) {
 		e.archive = archive
 	}
 	return archive, e.closed
+}
+
+func (reply DNSReply) Clone() DNSReply {
+	reply.Status = reply.Status.Clone()
+	reply.Queries = append([]kone.DNSQueryEvent{}, reply.Queries...)
+	for i := range reply.Queries {
+		reply.Queries[i] = reply.Queries[i].Clone()
+	}
+	return reply
 }

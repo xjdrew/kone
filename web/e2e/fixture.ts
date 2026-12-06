@@ -33,7 +33,6 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
     readiness: {
       ready: true,
       direct_only: false,
-      direct_only_confirmed: true,
       checks: [],
       blockers: [],
       warnings: [],
@@ -239,7 +238,7 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
       });
     if (path === "/dns/configuration")
       return respond({
-        running: data.state.state === "running",
+        running: data.state.data_state === "running",
         defaults: {
           servers: data.dnsFallback
             ? ["8.8.8.8:53", "8.8.4.4:53", "1.1.1.1:53", "1.0.0.1:53"]
@@ -251,7 +250,7 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
         status: {
           mode: data.document.config.dns.mode || "host",
           system_requested: true,
-          system_active: data.state.state === "running",
+          system_active: data.state.data_state === "running",
           listen_address: "10.192.0.1:53",
         },
         interfaces: data.access.interfaces,
@@ -382,7 +381,7 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
         saved: { provider: "builtin", version: "fixture", sha256: "0".repeat(64) },
       });
     if (path.startsWith("/lifecycle/")) {
-      data.state.state = data.state.data_state = path.endsWith("start") ? "running" : "paused";
+      data.state.data_state = path.endsWith("start") ? "running" : "paused";
       return respond({
         id: "lifecycle",
         kind: path.slice(11),

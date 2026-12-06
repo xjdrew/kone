@@ -65,5 +65,5 @@ func TestDNSComparisonUsesOSAndKONEThroughAuthenticatedAPIWithoutCapture(t *test
 	require.Zero(t, captures.Load(), "DNS comparison cannot create or start a capture engine")
 	status, state := call("GET", "state", nil)
 	require.Equal(t, 200, status)
-	require.Equal(t, "paused", state["state"])
+	require.Equal(t, "paused", state["data_state"])
 }

@@ -24,12 +24,12 @@ func TestFlowDestinationUsesSnapshotAndVirtualAddress(t *testing.T) {
 	one := testEngine(t)
 	h := one.flows
 	record := one.dnsTable.Set("example.com", "A")
-	one.dnsTable.SetRealIP("example.com", &dns.Msg{Answer: []dns.RR{&dns.A{Hdr: dns.RR_Header{Ttl: 60}, A: net.IPv4(192, 0, 2, 10)}}})
+	one.dnsTable.SetRealIP("example.com", layeredAnswer("example.com", "192.0.2.10"))
 	destination := M.SocksaddrFromNet(&net.TCPAddr{IP: record.IP, Port: 443})
 	old := one.policy.Load()
 	addr, policy, err := h.destination(context.Background(), old, destination, false)
 	require.NoError(t, err)
-	require.Equal(t, "example.com:443", addr)
+	require.Equal(t, "192.0.2.10:443", addr)
 	require.Equal(t, "A", policy)
 	updated := one.Snapshot().Config
 	updated.Rule[0].Outbound = "direct"

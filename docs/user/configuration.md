@@ -78,7 +78,7 @@ URL 可省略端口，默认 80；明确填写的端口保持原值。SS 支持 
 
 在出站编辑器的“自动连通性检查”中修改目标或关闭。对应字段为 `check-enabled`（默认 true）、`check-target`（默认 `example.com:443`）、`check-tls`（默认 true）。纯 TCP 服务应关闭目标 TLS，例如 Telegram 的 `149.154.167.50:443`。Shadowsocks 仅建立加密传输而没有目标响应时只能报告未知，不能当作目标可达。文件模式没有后台管理检查。
 
-规则池内按顺序匹配；`policy.rule-version = 2` 固定系统保护 → 原始域名/关联 CNAME → IP → FINAL。省略或设置为 1 时保持旧全局顺序。
+规则仅采用系统保护 → 原始域名/关联 CNAME → IP → FINAL 四池模型，池内按顺序匹配。缺少地址证据时等待解析，不提前使用 FINAL。
 
 | `type` | `pattern` |
 | --- | --- |
@@ -94,7 +94,6 @@ URL 可省略端口，默认 80；明确填写的端口保持原值。SS 支持 
 ```toml
 [policy]
 mode = "direct-first"
-rule-version = 2
 preferred-proxy-id = "office-id" # 对应 [[outbounds]].id，不是显示名
 
 [policy.smart]
@@ -214,3 +213,11 @@ Host 接管：Linux 优先使用 systemd-resolved；非 stub 环境临时替换�
 出站代理地址、出站测试目标、连接诊断和代理规则模拟均允许省略端口，默认使用 `80`。例如 `example.com` 等同 `example.com:80`，IPv6 `2001:db8::1` 等同 `[2001:db8::1]:80`；明确填写的端口原样保留，空冒号、0 和超出 65535 的端口仍报错。文件配置的代理地址保留协议前缀，例如 `http://proxy.example` 使用端口 80；其他代理协议省略端口时也按 80 处理。
 
 TLS 是否启用由独立选项决定，不因省略端口而自动切换。DNS 上游和指定服务器的 DNS 探测默认端口仍为 53；DNS 查询名、规则匹配条件和本机监听配置使用各自的字段含义。
+
+## 当前格式与重置
+
+本版本只服务仓库内应用，不保留旧接口与旧格式兼容。`policy.rule-version`、`policy.smart.enabled`、`dns.system` 与纯直连确认字段已删除。DNS 使用 `mode = "host"` 或 `mode = "gate"`；省略 mode 只服务进入 TUN 的 DNS。健康状态仅接受带版本的新格式，不迁移旧账本。
+
+读取损坏或旧格式时保留原文件并报告错误，不静默清空或自动启用代理。可在管理页修正当前格式，或使用现有恢复默认设置操作重新配置；保存前会备份原文件。健康记录按固定范围自动淘汰，无需手工维护历史。
+
+状态接口只输出 `control_state` 与 `data_state`；旧 `state` 别名已移除。

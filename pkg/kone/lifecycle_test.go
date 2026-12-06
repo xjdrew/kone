@@ -150,7 +150,7 @@ type='IP-CIDR'
 pattern='203.0.113.0/24'
 outbound='reject'
 `)
-	one, err := FromConfig(cfg, WithNetwork(n), WithSockets(s), WithShutdownTimeout(time.Second))
+	one, err := FromConfig(cfg, WithNetwork(n), WithFakeIPDirectory(t.TempDir()+"/ledger"), WithSockets(s), WithShutdownTimeout(time.Second))
 	require.NoError(t, err)
 	one.stackFactory = fixtureStackFactory(one)
 	return one

@@ -39,7 +39,7 @@ func TestDNSOwnedTCPListenerServesAndCloses(t *testing.T) {
 	request.SetQuestion("blocked.example.", dns.TypeA)
 	// This suffix rule is rejected without contacting any external resolver.
 	cfg := one.Snapshot().Config
-	cfg.Rule = append(cfg.Rule, RuleConfig{Schema: "FINAL", Outbound: BuiltinReject})
+	cfg.Rule = append(cfg.Rule, RuleConfig{Schema: "DOMAIN", Pattern: "blocked.example", Outbound: BuiltinReject})
 	require.NoError(t, one.Reload(cfg))
 	address := one.dns.tcpServer.Listener.Addr().String()
 	answer, _, err := (&dns.Client{Net: "tcp", Timeout: time.Second}).Exchange(request, address)

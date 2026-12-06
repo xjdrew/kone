@@ -58,9 +58,10 @@ func TestSystemIPv6FakeAAAAProxyTCPAndUDP(t *testing.T) {
 	for _, received := range []<-chan []byte{tcpReceived, udpReceived} {
 		select {
 		case payload := <-received:
-			require.Contains(t, string(payload), "virtual6.example")
+			require.Equal(t, byte(4), payload[0])
+			require.Equal(t, "2001:db8::9", net.IP(payload[1:17]).String())
 		case <-time.After(time.Second):
-			t.Fatal("proxy did not receive original domain through captured IPv6 flow")
+			t.Fatal("proxy did not receive verified address through captured IPv6 flow")
 		}
 	}
 	require.True(t, one.DNSStatus().IPv6)
@@ -117,10 +118,10 @@ func TestSystemIPv6FakeAAAADirectUsesRealAAAAAndUDP6(t *testing.T) {
 	<-ready
 	cfg.DNS.Servers = []string{upstream.LocalAddr().String()}
 	cfg.Outbounds = []kone.OutboundConfig{{Name: "staging", URL: "http://127.0.0.1:1"}}
-	cfg.Rule = []kone.RuleConfig{{Schema: "FINAL", Outbound: "staging"}}
+	cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "direct6.example", Protocol: "tcp", Outbound: "staging"}, {Schema: "DOMAIN", Pattern: "direct6.example", Protocol: "udp", Outbound: "staging"}, {Schema: "FINAL", Outbound: kone.BuiltinDirect}}
 	one, stop, done := systemStart(t, cfg)
 	fake := fakeAAAA(t, cfg, "direct6.example", "udp6")
-	cfg.Rule[0].Outbound = kone.BuiltinDirect
+	cfg.Rule = []kone.RuleConfig{{Schema: "FINAL", Outbound: kone.BuiltinDirect}}
 	require.NoError(t, one.Reload(cfg))
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	for _, network := range []string{"tcp6", "udp6"} {

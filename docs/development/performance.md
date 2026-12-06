@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 某段逻辑是否变慢 | `ns/op`、`B/op`、`allocs/op` | 固定输入微基准 |
 | 观察或查询是否干扰转发 | 吞吐、RTT 分位数、CPU、内存、实际查询次数 | 相同载荷下比较明细开/关与并发查询 |
-| 容量是否受控 | 保留记录/路径数、淘汰、队列与内存增长 | 高基数、长时与容量耗尽场景 |
+| 容量是否受控 | 保留记录数、淘汰、队列与内存增长 | 高基数、长时与容量耗尽场景 |
 | 某设备是否满足部署需求 | 业务吞吐、p50/p95/p99、CPU、内存、错误率 | 同硬件、同代理与网络条件的独立实验 |
 
 观察范围止于进入 KONE 的流量。业务载荷、DNS、诊断分别计量；业务字节不包含 IP/TUN 和代理协议开销。Go 微基准中基于合成字节得到的 `MB/s` 不能作为网络吞吐。
@@ -36,10 +36,11 @@ just ci profile baseline/cpu.out baseline/kone.test
 | 基准 | 场景与判断范围 |
 | --- | --- |
 | `BenchmarkRuleDecision` | 域名、GeoIP、最终规则及并行查找；规则 CPU/分配 |
+| `BenchmarkConfigClone` / `BenchmarkHealthRecord` | 固定 64 条规则复制、64/2,000 个健康目标重复观察；仅比较相同输入 |
 | `BenchmarkDNSResponseCache` | 命中、ID 更新和响应拷贝；本机缓存成本 |
 | `BenchmarkObservationIncrement` / `Session` | TCP/UDP 计数及会话创建关闭；明细开/关对比 |
-| `BenchmarkObservationQueries` | 2048 条保留记录、128 活动流，Snapshot/Sankey 与更新并发；画像对象 |
-| `BenchmarkObservationBoundedLoad` | 4096 目标周转，记录上限 512、路径上限 128 加“其他”；容量与淘汰 |
+| `BenchmarkObservationQueries` | 2048 条保留记录、128 活动流，Snapshot 与更新并发；画像对象 |
+| `BenchmarkObservationBoundedLoad` | 4096 目标周转，记录上限 512；容量与淘汰 |
 | GeoIP 查找、解码、合成 MMDB 基准 | 查询与初始化；合成 MMDB 不代表完整供应商数据库 |
 
 这些算法共用同一实现，只运行一轮；协议栈差异由真实 TUN 样本观察。输入、断言和计量细节见 [核心基准](../../pkg/kone/core_benchmark_test.go)、[观察基准](../../pkg/kone/observation_benchmark_test.go) 和 [GeoIP](../../pkg/geoip)。

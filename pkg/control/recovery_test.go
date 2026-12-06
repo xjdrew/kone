@@ -143,13 +143,13 @@ func TestRecoveryNeverClearsAnActiveCaptureRecord(t *testing.T) {
 	enable(t, c)
 	require.NoError(t, c.Start(t.Context()))
 	require.ErrorContains(t, c.Recover(t.Context()), "pause capture")
-	require.Equal(t, "running", c.State().State)
+	require.Equal(t, "running", c.State().DataState)
 	require.FileExists(t, c.journalPath())
 	require.NoError(t, c.Pause(t.Context()))
 	require.NoFileExists(t, c.journalPath())
 }
 
-func TestRecoveryMigratesCredentialBearingLegacyRecord(t *testing.T) {
+func TestRecoveryRejectsLegacyRecordWithoutRewritingOrLeakingCredentials(t *testing.T) {
 	c := journalController(t)
 	cfg := kone.DefaultConfig()
 	cfg.Outbounds = []kone.OutboundConfig{{Name: "legacy", URL: "http://legacy-user:legacy-password@127.0.0.1:9999"}}
@@ -157,13 +157,13 @@ func TestRecoveryMigratesCredentialBearingLegacyRecord(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(c.journalPath(), data, 0600))
 	report, err := c.InspectRecovery(context.Background())
-	require.NoError(t, err)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "legacy-password")
 	require.Equal(t, "unverified", report.Ownership)
 	require.False(t, report.CanClear)
-	data, err = os.ReadFile(c.journalPath())
+	preserved, err := os.ReadFile(c.journalPath())
 	require.NoError(t, err)
-	require.NotContains(t, string(data), "legacy-password")
-	require.True(t, json.Valid(data))
+	require.Equal(t, data, preserved)
 	for _, invalid := range []string{"invalid", strings.Repeat("x", 65537), `{"version":99}`, string(data) + " {}"} {
 		require.NoError(t, os.WriteFile(c.journalPath(), []byte(invalid), 0600))
 		report, err = c.InspectRecovery(context.Background())

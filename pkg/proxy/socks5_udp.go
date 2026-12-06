@@ -127,7 +127,7 @@ func writeSOCKSMessage(conn net.Conn, message []byte) error {
 }
 
 func (p *Proxy) SupportsUDP() bool {
-	return p != nil && p.Url != nil && (p.Url.Scheme == "socks5" || p.Url.Scheme == "ss")
+	return p != nil && p.URL != nil && (p.URL.Scheme == "socks5" || p.URL.Scheme == "ss")
 }
 
 func (p *Proxy) DialUDPContext(ctx context.Context, addr string) (net.Conn, error) {
@@ -138,7 +138,7 @@ func (p *Proxy) DialUDPContextVia(ctx context.Context, addr string, dial func(co
 	if !p.SupportsUDP() {
 		return nil, errors.New("proxy does not support UDP")
 	}
-	if p.Url.Scheme == "ss" {
+	if p.URL.Scheme == "ss" {
 		conn, err := p.dialShadowsocksUDP(ctx, addr, dial)
 		var dnsErr *net.DNSError
 		if errors.As(err, &dnsErr) {
@@ -161,7 +161,7 @@ func (p *Proxy) DialUDPContextVia(ctx context.Context, addr string, dial func(co
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	control, err := dial(ctx, "tcp", p.Url.Host)
+	control, err := dial(ctx, "tcp", p.URL.Host)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +199,7 @@ func (p *Proxy) DialUDPContextVia(ctx context.Context, addr string, dial func(co
 	}
 	stage = StageHandshake
 	greeting := []byte{5, 1, 0}
-	if p.Url.User != nil {
+	if p.URL.User != nil {
 		greeting = []byte{5, 2, 0, 2}
 	}
 	if err := writeSOCKSMessage(control, greeting); err != nil {
@@ -216,11 +216,11 @@ func (p *Proxy) DialUDPContextVia(ctx context.Context, addr string, dial func(co
 	case 0:
 	case 2:
 		stage = StageAuth
-		if p.Url.User == nil {
+		if p.URL.User == nil {
 			return nil, errors.New("SOCKS proxy requires credentials")
 		}
-		username := p.Url.User.Username()
-		password, _ := p.Url.User.Password()
+		username := p.URL.User.Username()
+		password, _ := p.URL.User.Password()
 		if len(username) == 0 || len(username) > 255 || len(password) == 0 || len(password) > 255 {
 			return nil, errors.New("SOCKS username/password must contain 1..255 bytes")
 		}
@@ -281,7 +281,7 @@ func (p *Proxy) DialUDPContextVia(ctx context.Context, addr string, dial func(co
 	} else {
 		// Never resolve an arbitrary hostname supplied by a proxy. A reply
 		// naming this configured proxy can safely reuse its connected peer.
-		if !strings.EqualFold(relay.host, strings.TrimSuffix(p.Url.Hostname(), ".")) {
+		if !strings.EqualFold(relay.host, strings.TrimSuffix(p.URL.Hostname(), ".")) {
 			return nil, errors.New("SOCKS UDP relay hostname must match configured proxy")
 		}
 		relay.host = peerIP.Unmap().String()

@@ -139,7 +139,7 @@ func TestDarwinAuthenticatedPrivateHelperLifecycleWithoutNetworkChanges(t *testi
 			require.NoError(t, err)
 			defer remote.Close()
 			done := startRemote(t, remote)
-			traffic, _, err := remote.TrafficData(kone.TrafficQuery{}, kone.SankeyOptions{})
+			traffic, err := remote.TrafficData(kone.TrafficQuery{})
 			require.NoError(t, err)
 			require.Equal(t, uint64(40), traffic.Totals.Bytes)
 			if disconnect {

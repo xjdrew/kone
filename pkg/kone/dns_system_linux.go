@@ -262,7 +262,7 @@ func (d *resolvedDNS) check(ctx context.Context) error {
 			return errors.New("invalid resolver security policy")
 		}
 		if mode == "yes" {
-			return fmt.Errorf("dns.system cannot preserve strict system %s policy; use explicit OS/VPN DNS integration", property)
+			return fmt.Errorf("Host DNS cannot preserve strict system %s policy; use explicit OS/VPN DNS integration", property)
 		}
 	}
 	return nil

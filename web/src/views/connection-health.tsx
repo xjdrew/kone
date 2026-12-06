@@ -25,6 +25,7 @@ interface Result {
 interface Incident {
   transitions?: { generation: number; resolution: string; time: string }[];
   checking?: boolean;
+  dropped_results?: number;
   id: number;
   generation: number;
   domain: string;
@@ -47,6 +48,8 @@ interface HealthState {
   entries: Incident[];
   total: number;
   dropped: number;
+  evicted: number;
+  truncated: boolean;
 }
 export function ConnectionHealth({ live }: { live: boolean }) {
   const { t } = useTranslation();
@@ -75,13 +78,7 @@ export function ConnectionHealth({ live }: { live: boolean }) {
   });
   const smart = doc?.config.policy?.smart;
   const running = context.state.data_state === "running";
-  const rows = (query.data?.entries ?? []).filter(
-    (e) =>
-      (view === "all" ||
-        (view === "history" && (e.status === "history" || !!e.transitions?.length)) ||
-        e.status === view) &&
-      e.domain.toLowerCase().includes(search.toLowerCase()),
-  );
+  const rows = query.data?.entries ?? [];
   async function configure(values: Partial<NonNullable<typeof smart>>) {
     if (!doc) return;
     setBusy(true);
@@ -89,7 +86,7 @@ export function ConnectionHealth({ live }: { live: boolean }) {
     try {
       const config = structuredClone(doc.config);
       config.policy = { ...config.policy };
-      config.policy.smart = { enabled: false, ...config.policy.smart, ...values };
+      config.policy.smart = { ...config.policy.smart, ...values };
       await context.save(doc, config);
     } catch (cause) {
       setError(cause);
@@ -181,7 +178,6 @@ export function ConnectionHealth({ live }: { live: boolean }) {
           <summary>{t("health.options")}</summary>
           <div className={styles.candidates}>
             <p>{t("health.scopeHint")}</p>
-            {doc.config.policy?.["rule-version"] !== 2 && <p>{t("health.legacyAuto")}</p>}
             <strong>{t("health.candidates")}</strong>
             {doc.config.outbounds
               .filter((o) => o.enabled !== false)
@@ -211,7 +207,7 @@ export function ConnectionHealth({ live }: { live: boolean }) {
                           config.policy?.mode === "proxy-first"
                             ? config.policy["preferred-proxy-id"]
                             : (ids[0] ?? ""),
-                        smart: { enabled: false, ...smart, candidates: ids },
+                        smart: { ...smart, candidates: ids },
                       };
                       setBusy(true);
                       void context
@@ -269,6 +265,9 @@ export function ConnectionHealth({ live }: { live: boolean }) {
           }}
         />
       </div>
+      {query.data?.truncated && (
+        <output>{t("health.retention", { count: query.data.evicted })}</output>
+      )}
       <div className={styles.table}>
         <table className="dataTable">
           <thead>

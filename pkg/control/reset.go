@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/xjdrew/kone/pkg/geoip"
+	"github.com/xjdrew/kone/pkg/internal/atomicfile"
 )
 
 // ResetConfiguration restores managed settings without starting capture or
@@ -58,7 +59,7 @@ func (c *Controller) ResetConfiguration(ctx context.Context, base uint64) (map[s
 		if geoIPChanged {
 			var restoreErr error
 			if manifest != nil {
-				restoreErr = atomicWrite(manifestPath, manifest)
+				restoreErr = atomicfile.Write(manifestPath, manifest)
 			} else {
 				restoreErr = os.Remove(manifestPath)
 				if errors.Is(restoreErr, os.ErrNotExist) {
@@ -82,8 +83,7 @@ func (c *Controller) ResetConfiguration(ctx context.Context, base uint64) (map[s
 			return rollback(err)
 		}
 	}
-	confirmed := false
-	value, err := c.saveLocked(SaveRequest{BaseVersion: base, Config: jsonConfig(defaults), Inbound: Inbound{ID: current.Inbound.ID, Name: "TUN", Enabled: true}, DirectOnlyConfirmed: &confirmed})
+	value, err := c.saveLocked(SaveRequest{BaseVersion: base, Config: jsonConfig(defaults), Inbound: Inbound{ID: current.Inbound.ID, Name: "TUN", Enabled: true}})
 	if err != nil {
 		return rollback(err)
 	}
@@ -102,5 +102,5 @@ func (c *Controller) ResetConfiguration(ctx context.Context, base uint64) (map[s
 		lan.close()
 	}
 	c.logEvent(slog.LevelInfo, "All managed settings reset to defaults", slog.String("stage", "reset"), slog.Uint64("saved_version", base+1))
-	return value, nil
+	return value.response(), nil
 }

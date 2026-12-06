@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"syscall"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -44,15 +43,11 @@ func adapterAddresses() ([]*windows.IpAdapterAddresses, error) {
 	return aas, nil
 }
 
-func dnsReadDefaultConfig() (conf *DnsConfig) {
-	conf = &DnsConfig{
-		Ndots:    1,
-		Timeout:  5 * time.Second,
-		Attempts: 2,
-	}
+func dnsReadDefaultConfig() (conf *Config) {
+	conf = &Config{}
 	defer func() {
 		if len(conf.Servers) == 0 {
-			conf.Servers = defaultNS
+			conf.Servers = append([]string(nil), defaultNS...)
 		}
 	}()
 	aas, err := adapterAddresses()

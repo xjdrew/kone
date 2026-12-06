@@ -47,7 +47,7 @@ export function Shell() {
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const running = state.data_state === "running" || state.state === "running";
+  const running = state.data_state === "running";
   async function checkReadiness() {
     setBusy(true);
     setError(null);
@@ -114,10 +114,8 @@ export function Shell() {
         void navigate({
           to: "/traffic",
           search: {
-            view: "overview",
             target: "",
             anchor: "",
-            path_ids: "",
             flow_ids: "",
             window_start: undefined,
             window_end: undefined,
@@ -191,10 +189,8 @@ export function Shell() {
           aria-label="KONE"
           to="/traffic"
           search={{
-            view: "overview",
             target: "",
             anchor: "",
-            path_ids: "",
             flow_ids: "",
             window_start: undefined,
             window_end: undefined,
@@ -207,10 +203,8 @@ export function Shell() {
           <Link
             to="/traffic"
             search={{
-              view: "overview",
               target: "",
               anchor: "",
-              path_ids: "",
               flow_ids: "",
               window_start: undefined,
               window_end: undefined,

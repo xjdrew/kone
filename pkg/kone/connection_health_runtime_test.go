@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/miekg/dns"
-	M "github.com/sagernet/sing/common/metadata"
-	"github.com/stretchr/testify/require"
 	"io"
 	"net"
 	"net/http"
@@ -18,10 +15,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/miekg/dns"
+	M "github.com/sagernet/sing/common/metadata"
+	"github.com/stretchr/testify/require"
+	"github.com/xjdrew/kone/pkg/connectionhealth"
 )
 
 func healthTestEngine(t *testing.T) (*One, *connectionHealth, healthEvent) {
-	one, _ := smartTestEngine(t, "direct-first")
+	one := healthPolicyEngine(t, "direct-first")
 	one.health = newConnectionHealth(one)
 	h := one.health
 	h.ctx, h.cancel = context.WithCancel(t.Context())
@@ -51,14 +53,14 @@ func healthTestEngine(t *testing.T) (*One, *connectionHealth, healthEvent) {
 func TestHealthMonitorsWithoutAutoAndAppliesOnlyVerifiedFinalChoices(t *testing.T) {
 	one, h, e := healthTestEngine(t)
 	h.check(e)
-	state, err := one.HealthData(HealthQuery{})
+	state, err := one.HealthData(connectionhealth.Query{})
 	require.NoError(t, err)
 	require.Len(t, state.Entries, 1)
 	require.Equal(t, "attention", state.Entries[0].Status)
 	require.Len(t, state.Entries[0].Suggestions, 2)
 	decision := one.policy.Load().rule.DecideDNS(e.domain, e.message, "tcp", 80)
 	require.Equal(t, BuiltinDirect, h.route(e.domain, 80, "tcp", decision, one.policy.Load()).Outbound)
-	a := HealthAction{Action: "apply", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7}
+	a := connectionhealth.Action{Action: "apply", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7}
 	_, err = one.HealthAction(a)
 	require.NoError(t, err)
 	require.Equal(t, "office", h.route(e.domain, 80, "tcp", decision, one.policy.Load()).Outbound)
@@ -76,40 +78,40 @@ func TestHealthAutoRequiresRepeatAndFreshEvidenceAndCanPin(t *testing.T) {
 	one.policy.Load().cfg.Policy.Smart.AutoEnabled = true
 	h.check(e)
 	require.Empty(t, h.choices)
-	h.failures[healthKey(e.domain, "")] = time.Now().Add(-31 * time.Second)
+	h.failures[connectionhealth.Key(e.domain, "")] = time.Now().Add(-31 * time.Second)
 	h.tokens = 6
 	h.check(e)
-	require.Len(t, h.choices[healthKey(e.domain, "")], 2)
-	state, err := one.HealthData(HealthQuery{})
+	require.Len(t, h.choices[connectionhealth.Key(e.domain, "")], 2)
+	state, err := one.HealthData(connectionhealth.Query{})
 	require.NoError(t, err)
 	require.Equal(t, "adjusted", state.Entries[0].Status)
-	pin := HealthAction{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7, Temporary: map[uint16]string{80: "office"}}
+	pin := connectionhealth.Action{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7, Temporary: map[uint16]string{80: "office"}}
 	_, err = one.HealthAction(pin)
 	require.ErrorContains(t, err, "selection changed")
 	pin.Temporary = state.Entries[0].Temporary
 	pinned, err := one.HealthAction(pin)
 	require.NoError(t, err)
 	require.Equal(t, pin.Temporary, pinned.Suggestions)
-	_, err = one.HealthAction(HealthAction{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7})
+	_, err = one.HealthAction(connectionhealth.Action{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7})
 	require.NoError(t, err)
-	h.evidence[healthKey(e.domain, "")] = healthEvidence{expires: time.Now().Add(-time.Minute)}
-	_, err = one.HealthAction(HealthAction{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7})
+	h.evidence[connectionhealth.Key(e.domain, "")] = healthEvidence{expires: time.Now().Add(-time.Minute)}
+	_, err = one.HealthAction(connectionhealth.Action{Action: "pin", Domain: e.domain, Generation: state.Entries[0].Generation, Version: 7})
 	require.Error(t, err)
 	h.choices = map[string]map[uint16]healthChoice{}
-	state, err = one.HealthData(HealthQuery{Status: "adjusted"})
+	state, err = one.HealthData(connectionhealth.Query{Status: "adjusted"})
 	require.NoError(t, err)
 	require.Equal(t, "adjusted", state.Entries[0].Status, "expired evidence must not remove the row from its filter")
 	require.True(t, state.Entries[0].Checking)
 }
 func TestHealthDNSFailureRetestAndPrivateScope(t *testing.T) {
 	one, h, e := healthTestEngine(t)
-	_, err := h.ledger.Observe(e.domain, "", "dns_failed", HealthResult{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()})
+	_, err := h.ledger.Observe(e.domain, "", "dns_failed", connectionhealth.Result{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()})
 	require.NoError(t, err)
 	h.probeDial = func(context.Context, string, string, bool, uint64, diagnosticProbePlan) (DiagnosticResult, error) {
 		return DiagnosticResult{Status: "reachable"}, nil
 	}
 	h.check(e)
-	state, _ := one.HealthData(HealthQuery{})
+	state, _ := one.HealthData(connectionhealth.Query{})
 	require.Equal(t, "history", state.Entries[0].Status)
 	require.Equal(t, "reachable", state.Entries[0].Resolution)
 	e.scope = "corp"
@@ -121,7 +123,7 @@ func TestHealthDNSFailureRetestAndPrivateScope(t *testing.T) {
 }
 func TestHealthBusinessPortFailureArchivesWhenWebPortWorks(t *testing.T) {
 	one, h, e := healthTestEngine(t)
-	_, err := h.ledger.Observe(e.domain, "", "business_failed", HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
+	_, err := h.ledger.Observe(e.domain, "", "business_failed", connectionhealth.Result{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
 	require.NoError(t, err)
 	h.probeDial = func(_ context.Context, _ string, target string, _ bool, _ uint64, _ diagnosticProbePlan) (DiagnosticResult, error) {
 		_, port, _ := net.SplitHostPort(target)
@@ -132,15 +134,15 @@ func TestHealthBusinessPortFailureArchivesWhenWebPortWorks(t *testing.T) {
 		return DiagnosticResult{Status: status}, nil
 	}
 	h.check(e)
-	state, _ := one.HealthData(HealthQuery{})
+	state, _ := one.HealthData(connectionhealth.Query{})
 	require.Equal(t, "history", state.Entries[0].Status)
 	require.Equal(t, "reachable", state.Entries[0].Resolution)
-	require.Contains(t, state.Entries[0].Results, HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: state.Entries[0].Results[0].Time})
+	require.Contains(t, state.Entries[0].Results, connectionhealth.Result{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: state.Entries[0].Results[0].Time})
 }
 
 func TestHealthWebFailureArchivesWhenBusinessPortWorks(t *testing.T) {
 	one, h, e := healthTestEngine(t)
-	_, err := h.ledger.Observe(e.domain, "", "business_failed", HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
+	_, err := h.ledger.Observe(e.domain, "", "business_failed", connectionhealth.Result{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
 	require.NoError(t, err)
 	webStatus := "failed"
 	h.probeDial = func(_ context.Context, _ string, target string, _ bool, _ uint64, _ diagnosticProbePlan) (DiagnosticResult, error) {
@@ -155,7 +157,7 @@ func TestHealthWebFailureArchivesWhenBusinessPortWorks(t *testing.T) {
 		webStatus = status
 		h.tokens = 6
 		h.check(e)
-		state, err := one.HealthData(HealthQuery{})
+		state, err := one.HealthData(connectionhealth.Query{})
 		require.NoError(t, err)
 		require.Equal(t, "history", state.Entries[0].Status)
 		require.Equal(t, "reachable", state.Entries[0].Resolution)
@@ -165,7 +167,7 @@ func TestHealthWebFailureArchivesWhenBusinessPortWorks(t *testing.T) {
 func TestHealthCannotCloseWebFaultBySwitchingOnlyTheBusinessPort(t *testing.T) {
 	one, h, e := healthTestEngine(t)
 	one.policy.Load().cfg.Policy.Smart.AutoEnabled = true
-	_, err := h.ledger.Observe(e.domain, "", "business_failed", HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
+	_, err := h.ledger.Observe(e.domain, "", "business_failed", connectionhealth.Result{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: time.Now()})
 	require.NoError(t, err)
 	h.probeDial = func(_ context.Context, outbound, target string, _ bool, _ uint64, _ diagnosticProbePlan) (DiagnosticResult, error) {
 		status := "failed"
@@ -175,10 +177,10 @@ func TestHealthCannotCloseWebFaultBySwitchingOnlyTheBusinessPort(t *testing.T) {
 		return DiagnosticResult{Status: status}, nil
 	}
 	h.check(e)
-	h.failures[healthKey(e.domain, "")] = time.Now().Add(-time.Minute)
+	h.failures[connectionhealth.Key(e.domain, "")] = time.Now().Add(-time.Minute)
 	h.tokens = 6
 	h.check(e)
-	state, err := one.HealthData(HealthQuery{})
+	state, err := one.HealthData(connectionhealth.Query{})
 	require.NoError(t, err)
 	require.True(t, state.Entries[0].WebUnreachable)
 	require.Equal(t, "attention", state.Entries[0].Status)
@@ -193,17 +195,21 @@ func TestHealthWorkersPersistFailuresWithoutWaitingForPublicProbes(t *testing.T)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- h.run(ctx) }()
-	h.offer(healthEvent{domain: "private.corp", scope: "corp", reason: "dns_failed", version: one.policy.Load().version, result: HealthResult{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()}})
-	require.Eventually(t, func() bool { state, err := one.HealthData(HealthQuery{}); return err == nil && state.Total == 1 }, time.Second, 5*time.Millisecond)
-	state, err := one.HealthData(HealthQuery{Status: "attention", Search: "private"})
+	h.offer(healthEvent{domain: "private.corp", scope: "corp", reason: "dns_failed", version: one.policy.Load().version, result: connectionhealth.Result{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()}})
+	require.Eventually(t, func() bool {
+		state, err := one.HealthData(connectionhealth.Query{})
+		return err == nil && state.Total == 1
+	}, time.Second, 5*time.Millisecond)
+	state, err := one.HealthData(connectionhealth.Query{Status: "attention", Search: "private"})
 	require.NoError(t, err)
 	require.Len(t, state.Entries, 1)
 	require.Empty(t, state.Error)
 	cancel()
 	require.NoError(t, <-done)
-	ledger, err := OpenHealthLedger(filepath.Join(one.fakeIPDirectory, "connection-health-ledger.json"))
+	ledger, err := connectionhealth.Open(filepath.Join(one.fakeIPDirectory, "connection-health-ledger.json"))
 	require.NoError(t, err)
-	rows, _ := ledger.Snapshot(0, 100)
+	page206 := ledger.Query(connectionhealth.Query{Offset: 0, Limit: 100})
+	rows := page206.Entries
 	require.Len(t, rows, 1)
 	require.Equal(t, "dns_failed", rows[0].Reason)
 }
@@ -221,7 +227,6 @@ func TestHealthSelectionUsesActualHTTPConnectAndPreservesManualRules(t *testing.
 	cfg := DefaultConfig()
 	cfg.DNS.Servers = []string{"127.0.0.1:9"}
 	cfg.Policy.Mode = "direct-first"
-	cfg.Policy.RuleVersion = 2
 	cfg.Policy.Smart.AutoEnabled = true
 	cfg.Policy.PreferredProxyID = "office-id"
 	cfg.Outbounds = []OutboundConfig{{ID: "office-id", Name: "office", URL: server.URL}}
@@ -244,10 +249,10 @@ func TestHealthSelectionUsesActualHTTPConnectAndPreservesManualRules(t *testing.
 	h.resolveProxy = func(context.Context, *runtimeSnapshot, string, string) (*dns.Msg, error) { return message.Copy(), nil }
 	e := healthEvent{domain: "service.example", version: one.policy.Load().version}
 	h.check(e)
-	h.failures[healthKey(e.domain, "")] = time.Now().Add(-31 * time.Second)
+	h.failures[connectionhealth.Key(e.domain, "")] = time.Now().Add(-31 * time.Second)
 	h.tokens = 6
 	h.check(e)
-	state, err := one.HealthData(HealthQuery{})
+	state, err := one.HealthData(connectionhealth.Query{})
 	require.NoError(t, err)
 	require.Equal(t, "office", state.Entries[0].Temporary[80])
 	require.NotContains(t, state.Entries[0].Temporary, uint16(443), "a CONNECT transport without target TLS must not prove port 443")
@@ -364,7 +369,10 @@ func TestHealthCorruptStorageStaysVisibleAndFlowErrorsDoNotIncludeIntentionalRej
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- h.run(ctx) }()
-	require.Eventually(t, func() bool { state, err := one.HealthData(HealthQuery{}); return err == nil && state.Error != "" }, time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool {
+		state, err := one.HealthData(connectionhealth.Query{})
+		return err == nil && state.Error != ""
+	}, time.Second, 5*time.Millisecond)
 	cancel()
 	require.NoError(t, <-done)
 	cfg := DefaultConfig()
@@ -383,12 +391,12 @@ func TestHealthCorruptStorageStaysVisibleAndFlowErrorsDoNotIncludeIntentionalRej
 	for range cap(h.events) + 1 {
 		h.offer(healthEvent{domain: "queue.example"})
 	}
-	state, _ := one.HealthData(HealthQuery{})
+	state, _ := one.HealthData(connectionhealth.Query{})
 	require.Positive(t, state.Dropped)
 }
 func TestHealthLateRetestCannotUndoUserAcknowledgement(t *testing.T) {
 	one, h, e := healthTestEngine(t)
-	entry, err := h.ledger.Observe(e.domain, "", "web_unreachable", HealthResult{Protocol: "tcp", Port: 80, Source: "probe", Status: "failed", Time: time.Now()})
+	entry, err := h.ledger.Observe(e.domain, "", "web_unreachable", connectionhealth.Result{Protocol: "tcp", Port: 80, Source: "probe", Status: "failed", Time: time.Now()})
 	require.NoError(t, err)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -399,18 +407,10 @@ func TestHealthLateRetestCannotUndoUserAcknowledgement(t *testing.T) {
 	finished := make(chan struct{})
 	go func() { h.check(e); close(finished) }()
 	<-entered
-	_, err = one.HealthAction(HealthAction{Action: "handled", Domain: e.domain, Generation: entry.Generation})
-	require.NoError(t, err)
-	// Simulate timestamps that cannot order acknowledgement against the probe
-	// (coarse clocks or a wall-clock correction). Processing order must win.
-	h.ledger.mu.Lock()
-	acknowledged := h.ledger.entries[healthKey(e.domain, "")]
-	acknowledged.ClosedAt = entry.First
-	h.ledger.entries[healthKey(e.domain, "")] = acknowledged
-	h.ledger.mu.Unlock()
+	require.NoError(t, h.ledger.Resolve(e.domain, "", entry.Generation, "user", entry.First))
 	close(release)
 	<-finished
-	state, _ := one.HealthData(HealthQuery{})
+	state, _ := one.HealthData(connectionhealth.Query{})
 	require.Equal(t, "history", state.Entries[0].Status)
 	require.Equal(t, "user", state.Entries[0].Resolution)
 }
@@ -435,18 +435,18 @@ func TestHealthProbeRetainsUnknownForUnsampledOrUnconfirmedTargets(t *testing.T)
 }
 func TestHealthRetestSchedulingAndStorageFailureDoNotEnableAuto(t *testing.T) {
 	one, h, e := healthTestEngine(t)
-	entry, err := h.ledger.Observe(e.domain, "", "dns_failed", HealthResult{Protocol: "dns", Time: time.Now()})
+	entry, err := h.ledger.Observe(e.domain, "", "dns_failed", connectionhealth.Result{Protocol: "dns", Time: time.Now()})
 	require.NoError(t, err)
-	_, err = one.HealthAction(HealthAction{Action: "recheck", Domain: e.domain, Generation: entry.Generation})
+	_, err = one.HealthAction(connectionhealth.Action{Action: "recheck", Domain: e.domain, Generation: entry.Generation})
 	require.NoError(t, err)
-	require.Equal(t, one.policy.Load().version, h.latest[healthKey(e.domain, "")].version)
-	_, err = one.HealthAction(HealthAction{Action: "unsupported", Domain: e.domain, Generation: entry.Generation})
+	require.Equal(t, one.policy.Load().version, h.latest[connectionhealth.Key(e.domain, "")].version)
+	_, err = one.HealthAction(connectionhealth.Action{Action: "unsupported", Domain: e.domain, Generation: entry.Generation})
 	require.Error(t, err)
-	_, err = one.HealthAction(HealthAction{Action: "apply", Domain: e.domain, Generation: entry.Generation + 1})
+	_, err = one.HealthAction(connectionhealth.Action{Action: "apply", Domain: e.domain, Generation: entry.Generation + 1})
 	require.Error(t, err)
-	h.ledger.path = t.TempDir()
+	failHealthPersistence(t, h)
 	h.check(e)
-	state, _ := one.HealthData(HealthQuery{})
+	state, _ := one.HealthData(connectionhealth.Query{})
 	require.NotEmpty(t, state.Error)
 	require.Empty(t, h.choices)
 	h.invalidate()
@@ -477,7 +477,7 @@ func TestHealthSchedulerRunsWithAutoOffAndInvalidatesChangedNetwork(t *testing.T
 	go func() { done <- h.run(ctx) }()
 	h.offer(e)
 	require.Eventually(t, func() bool {
-		state, _ := one.HealthData(HealthQuery{})
+		state, _ := one.HealthData(connectionhealth.Query{})
 		return len(state.Entries) > 0 && len(state.Entries[0].Suggestions) > 0
 	}, 3*time.Second, 10*time.Millisecond)
 	h.mu.Lock()
@@ -495,7 +495,7 @@ func TestHealthSchedulerRunsWithAutoOffAndInvalidatesChangedNetwork(t *testing.T
 	secondCtx, secondCancel := context.WithCancel(t.Context())
 	secondDone := make(chan error, 1)
 	go func() { secondDone <- next.run(secondCtx) }()
-	require.Eventually(t, func() bool { state, _ := one.HealthData(HealthQuery{}); return state.Total == 1 }, time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { state, _ := one.HealthData(connectionhealth.Query{}); return state.Total == 1 }, time.Second, 10*time.Millisecond)
 	secondCancel()
 	require.NoError(t, <-secondDone)
 }
@@ -506,7 +506,7 @@ func TestHealthHotSetRotatesAndPrivateRetestConsentIsOneShot(t *testing.T) {
 	h.networkSample = func(string) (string, error) { return "test-network", nil }
 	for i := range 512 {
 		e := healthEvent{domain: fmt.Sprintf("old-%d.corp", i), scope: "corp", version: one.policy.Load().version}
-		key := healthKey(e.domain, e.scope)
+		key := connectionhealth.Key(e.domain, e.scope)
 		h.latest[key], h.due[key] = e, time.Now().Add(time.Hour)
 	}
 	var localCalls atomic.Int32
@@ -522,31 +522,31 @@ func TestHealthHotSetRotatesAndPrivateRetestConsentIsOneShot(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.run(ctx) }()
 	t.Cleanup(func() { cancel(); require.NoError(t, <-done) })
-	h.offer(healthEvent{domain: "new.corp", scope: "corp", reason: "dns_failed", version: one.policy.Load().version, result: HealthResult{Protocol: "dns", Status: "failed", Time: time.Now()}})
-	var entry HealthIncident
+	h.offer(healthEvent{domain: "new.corp", scope: "corp", reason: "dns_failed", version: one.policy.Load().version, result: connectionhealth.Result{Protocol: "dns", Status: "failed", Time: time.Now()}})
+	var entry connectionhealth.Incident
 	require.Eventually(t, func() bool {
-		state, _ := one.HealthData(HealthQuery{Search: "new.corp"})
+		state, _ := one.HealthData(connectionhealth.Query{Search: "new.corp"})
 		if len(state.Entries) == 0 {
 			return false
 		}
 		entry = state.Entries[0]
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		return len(h.latest) == 512 && h.latest[healthKey("new.corp", "corp")].domain == "new.corp"
+		return len(h.latest) == 512 && h.latest[connectionhealth.Key("new.corp", "corp")].domain == "new.corp"
 	}, time.Second, 5*time.Millisecond)
-	_, err := one.HealthAction(HealthAction{Action: "recheck", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation})
+	_, err := one.HealthAction(connectionhealth.Action{Action: "recheck", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return localCalls.Load() == 1 }, 2*time.Second, 5*time.Millisecond)
 	h.mu.Lock()
-	require.False(t, h.latest[healthKey(entry.Domain, entry.Scope)].manual)
+	require.False(t, h.latest[connectionhealth.Key(entry.Domain, entry.Scope)].manual)
 	h.mu.Unlock()
-	state, _ := one.HealthData(HealthQuery{Status: "attention"})
+	state, _ := one.HealthData(connectionhealth.Query{Status: "attention"})
 	require.Equal(t, 1, state.Total, "rotating observations must retain the unresolved incident")
 }
 
 func TestHealthDNSRecoveryTriesConfiguredCandidatesAfterPreferredFails(t *testing.T) {
 	one, h, e := healthTestEngine(t)
-	cfg := cloneConfig(one.policy.Load().cfg)
+	cfg := one.policy.Load().cfg.Clone()
 	backup := cfg.Outbounds[0]
 	backup.ID, backup.Name = "backup-id", "backup"
 	cfg.Outbounds = append(cfg.Outbounds, backup)
@@ -571,7 +571,7 @@ func TestHealthDNSRecoveryTriesConfiguredCandidatesAfterPreferredFails(t *testin
 	}
 	h.check(e)
 	require.Equal(t, []string{"office", "backup"}, queried)
-	state, err := one.HealthData(HealthQuery{})
+	state, err := one.HealthData(connectionhealth.Query{})
 	require.NoError(t, err)
 	require.Equal(t, "backup", state.Entries[0].Suggestions[80])
 	require.Empty(t, h.choices, "recovery evidence does not authorize automatic selection")
@@ -579,13 +579,13 @@ func TestHealthDNSRecoveryTriesConfiguredCandidatesAfterPreferredFails(t *testin
 
 func TestHealthIgnoresNativeDNSFailureWhenCurrentDomainProxyWorks(t *testing.T) {
 	one, h, e := healthTestEngine(t)
-	cfg := cloneConfig(one.policy.Load().cfg)
+	cfg := one.policy.Load().cfg.Clone()
 	cfg.Policy.PreferredProxyID = ""
 	cfg.Rule = append([]RuleConfig{{Schema: "DOMAIN", Pattern: e.domain, Outbound: "office"}}, cfg.Rule...)
 	one.policy.Load().cfg = cfg
 	one.policy.Load().rule = NewRule(cfg.Rule, cfg.Outbounds)
 	one.policy.Load().rule.protectPolicy(cfg)
-	_, err := h.ledger.Observe(e.domain, "", "dns_failed", HealthResult{Protocol: "dns", Source: "business", Status: "failed", DNSCode: "SERVFAIL", Time: time.Now()})
+	_, err := h.ledger.Observe(e.domain, "", "dns_failed", connectionhealth.Result{Protocol: "dns", Source: "business", Status: "failed", DNSCode: "SERVFAIL", Time: time.Now()})
 	require.NoError(t, err)
 	e.message = nil
 	h.resolveLocal = func(context.Context, string) (*dns.Msg, error) { return nil, errors.New("native DNS failed") }
@@ -594,10 +594,10 @@ func TestHealthIgnoresNativeDNSFailureWhenCurrentDomainProxyWorks(t *testing.T) 
 		return layeredAnswer(domain, "8.8.8.8"), nil
 	}
 	h.check(e)
-	state, err := one.HealthData(HealthQuery{Status: "attention"})
+	state, err := one.HealthData(connectionhealth.Query{Status: "attention"})
 	require.NoError(t, err)
 	require.Zero(t, state.Total)
-	history, err := one.HealthData(HealthQuery{Status: "history"})
+	history, err := one.HealthData(connectionhealth.Query{Status: "history"})
 	require.NoError(t, err)
 	require.Equal(t, "reachable", history.Entries[0].Resolution)
 	require.Empty(t, h.choices, "a working manual route does not need a temporary override")
@@ -605,7 +605,7 @@ func TestHealthIgnoresNativeDNSFailureWhenCurrentDomainProxyWorks(t *testing.T) 
 	// return the same clock tick for adjacent calls to time.Now.
 	failureAt := history.Entries[0].ClosedAt.Add(time.Nanosecond)
 	// The separate business failure remains evidence in history when a web port works.
-	_, err = h.ledger.Observe(e.domain, "", "business_failed", HealthResult{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: failureAt})
+	_, err = h.ledger.Observe(e.domain, "", "business_failed", connectionhealth.Result{Protocol: "tcp", Port: 8443, Source: "business", Status: "failed", Time: failureAt})
 	require.NoError(t, err)
 	h.tokens = 6
 	h.probeDial = func(_ context.Context, _ string, target string, _ bool, _ uint64, _ diagnosticProbePlan) (DiagnosticResult, error) {
@@ -616,10 +616,10 @@ func TestHealthIgnoresNativeDNSFailureWhenCurrentDomainProxyWorks(t *testing.T) 
 		return DiagnosticResult{Status: status, Stage: "connect"}, nil
 	}
 	h.check(e)
-	state, err = one.HealthData(HealthQuery{Status: "attention"})
+	state, err = one.HealthData(connectionhealth.Query{Status: "attention"})
 	require.NoError(t, err)
 	require.Zero(t, state.Total)
-	history, err = one.HealthData(HealthQuery{Status: "history"})
+	history, err = one.HealthData(connectionhealth.Query{Status: "history"})
 	require.NoError(t, err)
 	require.Equal(t, "reachable", history.Entries[0].Resolution)
 	// Explicit whole-domain blocking resolves the fault as a policy choice.
@@ -627,12 +627,12 @@ func TestHealthIgnoresNativeDNSFailureWhenCurrentDomainProxyWorks(t *testing.T) 
 	one.policy.Load().rule = NewRule(cfg.Rule, cfg.Outbounds)
 	one.policy.Load().rule.protectPolicy(cfg)
 	h.check(e)
-	state, err = one.HealthData(HealthQuery{Status: "attention"})
+	state, err = one.HealthData(connectionhealth.Query{Status: "attention"})
 	require.NoError(t, err)
 	require.Zero(t, state.Total)
 }
 
-func TestHealthAutoPreferenceCanBeSavedBeforeLayeredRules(t *testing.T) {
+func TestHealthAutoPreferenceDoesNotRequireBaseModeConversion(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Policy.Smart.AutoEnabled = true
 	require.NoError(t, cfg.ValidatePolicy(), "preference must be configurable before the engine or layered rules are enabled")
@@ -655,9 +655,10 @@ func TestHealthRealProxyReplyClearsDNSFaultWithoutNativeResolution(t *testing.T)
 	one, err := FromConfig(cfg)
 	require.NoError(t, err)
 	defer one.Close()
-	_, err = one.health.ledger.Observe("service.example", "", "dns_failed", HealthResult{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()})
+	_, err = one.health.ledger.Observe("service.example", "", "dns_failed", connectionhealth.Result{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()})
 	require.NoError(t, err)
 	record := one.dnsTable.Set("service.example", "office")
+	one.dnsTable.SetRealIP("service.example", layeredAnswer("service.example", "203.0.113.9"))
 	client, accepted := net.Pipe()
 	defer client.Close()
 	done := make(chan struct{})
@@ -679,7 +680,7 @@ func TestHealthRealProxyReplyClearsDNSFaultWithoutNativeResolution(t *testing.T)
 	}
 	client.Close()
 	<-done
-	state, err := one.HealthData(HealthQuery{Status: "attention"})
+	state, err := one.HealthData(connectionhealth.Query{Status: "attention"})
 	require.NoError(t, err)
 	require.Zero(t, state.Total)
 }
@@ -692,9 +693,9 @@ func TestHealthReplyCannotHideNewerOrUnrelatedFaults(t *testing.T) {
 			cfg.Rule = append([]RuleConfig{{Schema: "DOMAIN", Pattern: e.domain, Outbound: "office"}}, cfg.Rule...)
 			one.policy.Load().rule = NewRule(cfg.Rule, cfg.Outbounds)
 			one.policy.Load().rule.protectPolicy(cfg)
-			_, err := h.ledger.Observe(e.domain, "", "dns_failed", HealthResult{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()})
+			_, err := h.ledger.Observe(e.domain, "", "dns_failed", connectionhealth.Result{Protocol: "dns", Source: "business", Status: "failed", Time: time.Now()})
 			require.NoError(t, err)
-			e.result = HealthResult{Protocol: "tcp", Port: 443, Source: "business", Status: "reachable", Outbound: "office", Time: time.Now()}
+			e.result = connectionhealth.Result{Protocol: "tcp", Port: 443, Source: "business", Status: "reachable", Outbound: "office", Time: time.Now()}
 			switch scenario {
 			case "newer-dns-failure":
 				e.result.Time = time.Now().Add(-time.Minute)
@@ -705,10 +706,10 @@ func TestHealthReplyCannotHideNewerOrUnrelatedFaults(t *testing.T) {
 			case "stale-configuration":
 				e.version--
 			case "storage-failure":
-				h.ledger.path = t.TempDir()
+				failHealthPersistence(t, h)
 			}
 			h.acceptBusinessSuccess(e)
-			state, err := one.HealthData(HealthQuery{Status: "attention"})
+			state, err := one.HealthData(connectionhealth.Query{Status: "attention"})
 			require.NoError(t, err)
 			require.Equal(t, 1, state.Total)
 			if scenario == "storage-failure" {
@@ -731,9 +732,10 @@ func TestHealthAttentionRequiresAllCurrentTestedPortsToFail(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			one, h, e := healthTestEngine(t)
-			_, err := h.ledger.observe(e.domain, "", "business_failed", HealthResult{Source: "business", Protocol: "tcp", Port: 8443, Status: "failed", Time: time.Now()}, "observed")
+			_, err := h.ledger.Record(e.domain, "", "business_failed", connectionhealth.Result{Source: "business", Protocol: "tcp", Port: 8443, Status: "failed", Time: time.Now()}, "observed")
 			require.NoError(t, err)
-			_, total := h.ledger.Filtered(0, 100, "attention", "")
+			page736 := h.ledger.Query(connectionhealth.Query{Offset: 0, Limit: 100, Status: "attention", Search: ""})
+			total := page736.Total
 			require.Zero(t, total, "an individual business failure waits for the complete check")
 			h.probeDial = func(_ context.Context, outbound, target string, _ bool, _ uint64, _ diagnosticProbePlan) (DiagnosticResult, error) {
 				_, port, _ := net.SplitHostPort(target)
@@ -745,7 +747,7 @@ func TestHealthAttentionRequiresAllCurrentTestedPortsToFail(t *testing.T) {
 			}
 			h.tokens = 20
 			h.check(e)
-			state, err := one.HealthData(HealthQuery{Status: "attention"})
+			state, err := one.HealthData(connectionhealth.Query{Status: "attention"})
 			require.NoError(t, err)
 			if scenario.attention {
 				require.Equal(t, 1, state.Total)
@@ -753,7 +755,7 @@ func TestHealthAttentionRequiresAllCurrentTestedPortsToFail(t *testing.T) {
 				require.Zero(t, state.Total)
 			}
 			if scenario.name == "https-only" || scenario.name == "business-port-only" {
-				history, err := one.HealthData(HealthQuery{Status: "history"})
+				history, err := one.HealthData(connectionhealth.Query{Status: "history"})
 				require.NoError(t, err)
 				require.Equal(t, "reachable", history.Entries[0].Resolution)
 				require.NotEmpty(t, history.Entries[0].Results)
@@ -770,15 +772,48 @@ func TestHealthCurrentReplyArchivesOtherFailedPorts(t *testing.T) {
 			cfg.Rule = append([]RuleConfig{{Schema: "DOMAIN", Pattern: e.domain, Outbound: outbound}}, cfg.Rule...)
 			one.policy.Load().rule = NewRule(cfg.Rule, cfg.Outbounds)
 			one.policy.Load().rule.protectPolicy(cfg)
-			_, err := h.ledger.Observe(e.domain, "", "business_failed", HealthResult{Source: "business", Protocol: "tcp", Port: 8443, Status: "failed", Time: time.Now().Add(-time.Second)})
+			_, err := h.ledger.Observe(e.domain, "", "business_failed", connectionhealth.Result{Source: "business", Protocol: "tcp", Port: 8443, Status: "failed", Time: time.Now().Add(-time.Second)})
 			require.NoError(t, err)
-			e.result = HealthResult{Source: "business", Protocol: "tcp", Port: 443, Outbound: outbound, Status: "reachable", Time: time.Now()}
+			e.result = connectionhealth.Result{Source: "business", Protocol: "tcp", Port: 443, Outbound: outbound, Status: "reachable", Time: time.Now()}
 			h.acceptBusinessSuccess(e)
-			state, err := one.HealthData(HealthQuery{Status: "history"})
+			state, err := one.HealthData(connectionhealth.Query{Status: "history"})
 			require.NoError(t, err)
 			require.Equal(t, 1, state.Total)
 			require.Equal(t, "reachable", state.Entries[0].Resolution)
 			require.Len(t, state.Entries[0].Results, 2)
 		})
 	}
+}
+
+func failHealthPersistence(t *testing.T, h *connectionHealth) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "health.json")
+	require.NoError(t, connectionhealth.Save(path, h.ledger.Export()))
+	ledger, err := connectionhealth.Open(path)
+	require.NoError(t, err)
+	h.ledger = ledger
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Mkdir(path, 0700))
+}
+
+func TestHealthBudgetCountsActualAttemptsInEveryRollingMinute(t *testing.T) {
+	_, h, _ := healthTestEngine(t)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	h.refill = now
+	for range 6 {
+		require.True(t, h.attempt(t.Context()))
+	}
+	require.False(t, h.attempt(t.Context()))
+	for range 24 {
+		now = now.Add(2 * time.Second)
+		require.True(t, h.attempt(t.Context()))
+	}
+	now = now.Add(2 * time.Second)
+	require.False(t, h.attempt(t.Context()), "burst tokens do not authorize a 31st attempt")
+	now = now.Add(10 * time.Second)
+	require.True(t, h.attempt(t.Context()))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.False(t, h.attempt(ctx))
 }

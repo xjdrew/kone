@@ -78,7 +78,7 @@ func TestExplicitOutboundProbeReportsLiveProgressAndMeasuredEvidenceOverHTTP(t *
 	doc := call("GET", "config", nil)
 	config := doc["config"].(map[string]any)
 	config["policy"] = map[string]any{"mode": "custom"}
-	config["dns"] = map[string]any{"system": false, "servers": []string{"127.0.0.1:9"}}
+	config["dns"] = map[string]any{"mode": "", "servers": []string{"127.0.0.1:9"}}
 	config["outbounds"] = []map[string]any{{"name": "measured", "url": strings.Replace(proxy.URL, "://", "://probe-user:private-probe-key@", 1)}}
 	config["rules"] = []map[string]any{{"type": "FINAL", "outbound": "measured"}}
 	saved := call("PUT", "config", map[string]any{"base_version": doc["version"], "config": config, "inbound": doc["inbound"]})
@@ -122,7 +122,7 @@ func TestExplicitOutboundProbeReportsLiveProgressAndMeasuredEvidenceOverHTTP(t *
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "private-probe-key")
 	require.NotContains(t, string(encoded), "probe-user")
-	require.Equal(t, "paused", c.State().State)
+	require.Equal(t, "paused", c.State().DataState)
 
 	call("POST", "config/defaults", map[string]any{"base_version": saved["version"]})
 	stale, err := json.Marshal(map[string]any{"base_version": saved["version"], "outbound_id": outbound["id"], "tls": false})

@@ -80,7 +80,7 @@ func TestDNSHistoryRetentionCapacityAndClear(t *testing.T) {
 
 func TestDNSStatusOwnsResolverRoutes(t *testing.T) {
 	route := DNSRouteConfig{Suffix: "corp.test", Servers: []string{"192.0.2.53:53"}, Interface: "office", Automatic: true}
-	one := &One{dns: &Dns{nameservers: []string{"198.51.100.53:53"}, routes: []DNSRouteConfig{route}}}
+	one := &One{dns: &DNS{nameservers: []string{"198.51.100.53:53"}, routes: []DNSRouteConfig{route}}}
 	status := one.DNSStatus()
 	require.Equal(t, []DNSRouteConfig{route}, status.Rules)
 	require.Equal(t, []string{"198.51.100.53:53"}, status.Servers)
@@ -95,7 +95,7 @@ func TestDNSStatusOwnsResolverRoutes(t *testing.T) {
 
 func TestFakeIPPinPreventsRecycle(t *testing.T) {
 	address, subnet, _ := net.ParseCIDR("192.0.2.1/30")
-	table := NewDnsTable(address, subnet)
+	table := NewDNSTable(address, subnet)
 	record := table.Set("active.example", "office")
 	require.NotNil(t, record)
 	release := table.Pin(record.Hostname)
@@ -144,7 +144,7 @@ func TestDNSObservationAnswersAreCompleteAndBounded(t *testing.T) {
 		{name: "no answers"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			observer := &Dns{history: newDNSHistory(1, time.Minute)}
+			observer := &DNS{history: newDNSHistory(1, time.Minute)}
 			reply := new(dns.Msg)
 			reply.SetReply(request)
 			reply.Answer = tc.answers

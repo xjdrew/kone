@@ -75,12 +75,10 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
   const search = {
     target: "",
     anchor: "",
-    path_ids: "",
     flow_ids: "",
     window_start: undefined as string | undefined,
     window_end: undefined as string | undefined,
     ...useSearch({ strict: false }),
-    view: dns ? "dns" : "connections",
   };
   const navigate = useNavigate();
   const [target, setTarget] = useWorkspaceState(
@@ -100,13 +98,7 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
     // oxlint-disable-next-line react/set-state-in-effect
     setTarget(search.target);
   }, [search.target, setTarget]);
-  const evidence = !!(
-    search.anchor ||
-    search.flow_ids ||
-    search.path_ids ||
-    search.window_start ||
-    search.window_end
-  );
+  const evidence = !!(search.anchor || search.flow_ids || search.window_start || search.window_end);
   const filter: TrafficFilter = {
     target: filterTarget || undefined,
     status:
@@ -116,14 +108,13 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
     since: search.window_start,
     until: search.window_end,
     anchor: search.anchor || undefined,
-    path_ids: search.path_ids || undefined,
     flow_ids: search.flow_ids || undefined,
     limit: "200",
   };
   const result = useQuery({
     queryKey: ["traffic", filter],
     queryFn: ({ signal }) => api.flows(filter, signal),
-    enabled: search.view !== "dns" && !frozen,
+    enabled: !dns && !frozen,
     refetchInterval: search.anchor || !liveEnabled ? false : 1500,
     refetchOnWindowFocus: liveEnabled && !search.anchor,
     refetchOnReconnect: liveEnabled && !search.anchor,
@@ -142,7 +133,6 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
       search: {
         ...search,
         anchor: "",
-        path_ids: "",
         flow_ids: "",
         window_start: undefined,
         window_end: undefined,
@@ -170,7 +160,7 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
           changeFilter();
         }}
       />
-      {search.view !== "dns" && (
+      {!dns && (
         <>
           <select
             aria-label={t("common.outbound")}
@@ -217,7 +207,6 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
                   search: {
                     ...search,
                     anchor: "",
-                    path_ids: "",
                     flow_ids: "",
                     window_start: undefined,
                     window_end: undefined,
@@ -249,7 +238,7 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
               if (!liveActive) live();
               else {
                 setLiveEnabled(false);
-                if (search.view !== "dns" && data) setFrozen(data);
+                if (!dns && data) setFrozen(data);
               }
             }}
           >
@@ -260,7 +249,7 @@ export function TrafficView({ dns = false }: { dns?: boolean }) {
         </div>
       </header>
       {filters}
-      {search.view === "dns" ? (
+      {dns ? (
         <DNSView target={filterTarget} live={liveActive} onPause={() => setLiveEnabled(false)} />
       ) : (
         <>
@@ -590,7 +579,7 @@ function FlowInspector({ flow, onClose }: { flow: Flow; onClose: () => void }) {
           [t("traffic.rule"), flow.rule_name],
           [
             t("traffic.rulePool"),
-            flow.decision_pool ? t(`policy.pool.${flow.decision_pool}`) : t("policy.legacyOrder"),
+            flow.decision_pool ? t(`policy.pool.${flow.decision_pool}`) : "—",
           ],
           [
             t("traffic.ruleEvidence"),

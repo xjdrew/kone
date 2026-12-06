@@ -88,7 +88,7 @@ func darwinAssertDNSOrder(t *testing.T, port uint16, wanted string) {
 
 func darwinOriginalDNSFixture(t *testing.T) string {
 	t.Helper()
-	configuration := dnsconfig.ReadDnsConfig()
+	configuration := dnsconfig.Read()
 	require.NotNil(t, configuration)
 	require.NoError(t, configuration.Err)
 	require.NotEmpty(t, configuration.Servers, "keep unknown runner DNS names working through the original DNS")
@@ -181,7 +181,7 @@ func TestSystemDarwinDNSGuidance(t *testing.T) {
 				original := captureDarwinBaseline(t)
 				t.Cleanup(func() {
 					require.Eventually(t, func() bool {
-						configuration := dnsconfig.ReadDnsConfig()
+						configuration := dnsconfig.Read()
 						if configuration == nil || configuration.Err != nil {
 							return false
 						}
@@ -194,7 +194,7 @@ func TestSystemDarwinDNSGuidance(t *testing.T) {
 				})
 				upstream := darwinOriginalDNSFixture(t)
 				cfg := darwinSystemConfig(t, stack)
-				cfg.DNS.System = true
+				cfg.DNS.Mode = "host"
 				cfg.DNS.Servers = []string{upstream}
 				name := fmt.Sprintf("fake-%d-%d.kone-system.test", os.Getpid(), cfg.DNS.ListenPort)
 				cfg.Outbounds = []kone.OutboundConfig{{Name: "offline", URL: "http://127.0.0.1:1"}}

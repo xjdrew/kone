@@ -60,7 +60,7 @@ func TestUnchangedManagementPollingNeverAppendsRuntimeLogs(t *testing.T) {
 	before, err := store.Query(logstore.Query{Tail: true})
 	require.NoError(t, err)
 	for range 3 {
-		for _, endpoint := range []string{"state", "config", "traffic", "flows", "dns", "geoip", "outbounds/health", "operations", "logs"} {
+		for _, endpoint := range []string{"state", "config", "flows", "dns", "geoip", "outbounds/health", "operations", "logs"} {
 			response := request(t, c, token, "GET", "/api/v1/"+endpoint, nil)
 			require.Equal(t, 200, response.Code, endpoint+": "+response.Body.String())
 		}

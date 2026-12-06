@@ -31,7 +31,7 @@ type Factory func(*kone.KoneConfig) (Engine, error)
 // CaptureData is implemented by local and privilege-separated engines. A
 // transport error means unavailable data, never a successful empty snapshot.
 type CaptureData interface {
-	TrafficData(kone.TrafficQuery, kone.SankeyOptions) (kone.TrafficSnapshot, kone.SankeySnapshot, error)
+	TrafficData(kone.TrafficQuery) (kone.TrafficSnapshot, error)
 	FlowRecord(string) (kone.FlowRecord, bool, error)
 	DNSData() (kone.DNSRuntimeStatus, []kone.DNSQueryEvent, error)
 	ClearObservation() error
@@ -98,7 +98,6 @@ type Controller struct {
 type State struct {
 	ControlState     string         `json:"control_state"`
 	DataState        string         `json:"data_state"`
-	State            string         `json:"state"`
 	Version          string         `json:"version"`
 	SavedVersion     uint64         `json:"saved_version"`
 	RunningVersion   uint64         `json:"running_version"`
@@ -252,7 +251,6 @@ func (c *Controller) settingsPath() string { return filepath.Join(c.directory, "
 func managementDefaults() *kone.KoneConfig {
 	cfg := kone.DefaultConfig()
 	cfg.Policy.Mode = "direct-first"
-	cfg.Policy.RuleVersion = 2
 	cfg.DNS.PersistentFakeIP = true
 	cfg.Core.IPv6Network = kone.DefaultIPv6Network()
 	// Fresh IPv4 avoids legacy volatile ownership; new IPv6 profiles use the
@@ -263,7 +261,6 @@ func managementDefaults() *kone.KoneConfig {
 		cfg.Core.Network = ipv4
 	}
 	cfg.Rule = []kone.RuleConfig{{ID: "rule-default-direct", Source: "default", Schema: "FINAL", Outbound: kone.BuiltinDirect}}
-	cfg.DNS.System = kone.SupportsSystemDNS()
 	if kone.SupportsSystemDNS() {
 		cfg.DNS.Mode = "host"
 	}
@@ -314,7 +311,7 @@ func (c *Controller) State() State {
 	if c.engine == nil && (state == "recovery_required" || state == "recovery_failed") {
 		state = "paused"
 	}
-	return State{ControlState: control, DataState: state, State: state, Version: c.version, SavedVersion: c.doc.Version, RunningVersion: c.runningVersion, ConfirmedVersion: c.confirmed.Version, LastError: c.lastError, ConfigError: c.configError, Host: host, Scope: "Only traffic entering KONE; DNS, diagnostics and business traffic are separate", Capabilities: capabilities, Time: c.now(), CaptureLocked: c.captureLocked()}
+	return State{ControlState: control, DataState: state, Version: c.version, SavedVersion: c.doc.Version, RunningVersion: c.runningVersion, ConfirmedVersion: c.confirmed.Version, LastError: c.lastError, ConfigError: c.configError, Host: host, Scope: "Only traffic entering KONE; DNS, diagnostics and business traffic are separate", Capabilities: capabilities, Time: c.now(), CaptureLocked: c.captureLocked()}
 }
 
 func (c *Controller) Document() map[string]any {
@@ -324,7 +321,7 @@ func (c *Controller) Document() map[string]any {
 	for _, o := range c.doc.Config.Outbounds {
 		credentials[o.Name] = map[string]any{"configured": hasCredentials(o.URL)}
 	}
-	return map[string]any{"version": c.doc.Version, "config": jsonConfig(c.doc.Config), "inbound": c.doc.Inbound, "credential_state": credentials, "confirmed_version": c.confirmed.Version, "running_version": c.runningVersion, "config_error": c.configError, "capture_locked": c.captureLocked(), "direct_only_confirmed": c.doc.DirectOnlyConfirmed}
+	return map[string]any{"version": c.doc.Version, "config": jsonConfig(c.doc.Config), "inbound": c.doc.Inbound, "credential_state": credentials, "confirmed_version": c.confirmed.Version, "running_version": c.runningVersion, "config_error": c.configError, "capture_locked": c.captureLocked()}
 }
 
 // Caller holds c.mu; startup is locked even while privilege authorization is pending.
@@ -351,11 +348,30 @@ func restartRequired(next, current Document) bool {
 func (c *Controller) Save(request SaveRequest) (map[string]any, error) {
 	c.actions.Lock()
 	defer c.actions.Unlock()
-	return c.saveLocked(request)
+	result, err := c.saveLocked(request)
+	return result.response(), err
 }
 
 // Caller holds c.actions so resets and lifecycle changes cannot race a save.
-func (c *Controller) saveLocked(request SaveRequest) (result map[string]any, resultErr error) {
+// saveResult keeps application decisions typed until the HTTP response boundary.
+type saveResult struct {
+	document   map[string]any
+	applied    bool
+	applyError string
+}
+
+func (result saveResult) response() map[string]any {
+	if result.document == nil {
+		return nil
+	}
+	result.document["applied"] = result.applied
+	if result.applyError != "" {
+		result.document["apply_error"] = result.applyError
+	}
+	return result.document
+}
+
+func (c *Controller) saveLocked(request SaveRequest) (result saveResult, resultErr error) {
 	c.mu.Lock()
 	current := cloneDocument(c.doc)
 	repair := c.configError != ""
@@ -368,32 +384,32 @@ func (c *Controller) saveLocked(request SaveRequest) (result map[string]any, res
 		}
 	}()
 	if closed {
-		return nil, errors.New("application is stopping")
+		return saveResult{}, errors.New("application is stopping")
 	}
 	next, err := prepareDocument(request, current)
 	if err != nil {
-		return nil, err
+		return saveResult{}, err
 	}
 	if engine != nil && restartRequired(next, current) {
-		return nil, ErrCaptureLocked
+		return saveResult{}, ErrCaptureLocked
 	}
 	// Check disk revision as well as browser revision to reject external edits.
 	if disk, e := readDocument(c.settingsPath()); e == nil && !sameDocument(disk, current) {
-		return nil, ErrConflict
+		return saveResult{}, ErrConflict
 	} else if e != nil && !repair {
-		return nil, errors.New("saved settings changed or became unreadable; reload before saving")
+		return saveResult{}, errors.New("saved settings changed or became unreadable; reload before saving")
 	}
 	if repair {
 		if err = brokenBackup(c.settingsPath()); err != nil {
-			return nil, err
+			return saveResult{}, err
 		}
 	} else {
 		if err = writeDocument(c.settingsPath()+".previous", current); err != nil {
-			return nil, err
+			return saveResult{}, err
 		}
 	}
 	if err = writeDocument(c.settingsPath(), next); err != nil {
-		return nil, err
+		return saveResult{}, err
 	}
 	c.mu.Lock()
 	c.doc = next
@@ -401,16 +417,15 @@ func (c *Controller) saveLocked(request SaveRequest) (result map[string]any, res
 	c.mu.Unlock()
 	c.wakeOutboundMonitor()
 	c.logEvent(slog.LevelInfo, "Settings saved", slog.String("stage", "save"), slog.Uint64("saved_version", next.Version))
-	value := c.Document()
-	value["applied"] = false
+	value := saveResult{document: c.Document()}
 	if engine != nil {
 		applyCtx, cancel := context.WithTimeout(c.ctx, 20*time.Second)
 		err = c.applyLocked(applyCtx)
 		cancel()
-		value = c.Document()
-		value["applied"] = c.State().RunningVersion == next.Version
+		value.document = c.Document()
+		value.applied = c.State().RunningVersion == next.Version
 		if err != nil {
-			value["apply_error"] = safeMessage(err, next.Config)
+			value.applyError = safeMessage(err, next.Config)
 		}
 	}
 	return value, nil

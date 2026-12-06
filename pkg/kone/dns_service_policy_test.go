@@ -8,9 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestServiceBindingPolicyKeepsOwnerBaseCNAMEOrderAndProtection(t *testing.T) {
+func TestServiceBindingUsesBaseAddressPolicyAndProtection(t *testing.T) {
 	cleanProxyEnv(t)
 	handler := dns.HandlerFunc(func(w dns.ResponseWriter, request *dns.Msg) {
+		if request.Question[0].Qtype == dns.TypeA {
+			_ = w.WriteMsg(testDNSAnswer(request))
+			return
+		}
 		reply := new(dns.Msg)
 		reply.SetReply(request)
 		reply.Answer = []dns.RR{
@@ -28,10 +32,10 @@ func TestServiceBindingPolicyKeepsOwnerBaseCNAMEOrderAndProtection(t *testing.T)
 		passthrough bool
 	}{
 		{"base proxy", "_8443._https.base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "base.example", Outbound: "mono"}}, dns.RcodeSuccess, false},
-		{"earlier owner direct", "_8443._https.base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "_8443._https.base.example", Outbound: BuiltinDirect}, {Schema: "DOMAIN", Pattern: "base.example", Outbound: "mono"}}, dns.RcodeSuccess, true},
+		{"earlier owner direct", "_8443._https.base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "_8443._https.base.example", Outbound: BuiltinDirect}, {Schema: "DOMAIN", Pattern: "base.example", Outbound: "mono"}}, dns.RcodeSuccess, false},
 		{"earlier base proxy", "_8443._https.base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "base.example", Outbound: "mono"}, {Schema: "DOMAIN", Pattern: "_8443._https.base.example", Outbound: BuiltinDirect}}, dns.RcodeSuccess, false},
 		{"earlier CNAME proxy", "base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "cdn.example", Outbound: "mono"}, {Schema: "DOMAIN", Pattern: "base.example", Outbound: BuiltinDirect}}, dns.RcodeSuccess, false},
-		{"earlier direct beats CNAME", "base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "base.example", Outbound: BuiltinDirect}, {Schema: "DOMAIN", Pattern: "cdn.example", Outbound: "mono"}}, dns.RcodeSuccess, true},
+		{"earlier direct beats CNAME", "base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "base.example", Outbound: BuiltinDirect}, {Schema: "DOMAIN", Pattern: "cdn.example", Outbound: "mono"}}, dns.RcodeSuccess, false},
 		{"base reject", "_8443._https.base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "base.example", Outbound: BuiltinReject}}, dns.RcodeRefused, false},
 		{"protected base", "_8443._https.endpoint.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "_8443._https.endpoint.example", Outbound: BuiltinReject}, {Schema: "FINAL", Outbound: "mono"}}, dns.RcodeSuccess, true},
 		{"invalid port prefix stays an owner", "_invalid._https.base.example", []RuleConfig{{Schema: "DOMAIN", Pattern: "base.example", Outbound: "mono"}}, dns.RcodeSuccess, true},

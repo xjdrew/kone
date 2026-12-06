@@ -6,16 +6,16 @@ import (
 	"net/netip"
 )
 
-const DnsIPPoolMaxSpace = 0x3ffff
+const DNSIPPoolMaxSpace = 0x3ffff
 
 // The pool stores immutable addresses. Only the DNS table, under its record
 // lock, allocates or releases them; network/broadcast/owned addresses stay out.
-type DnsIPPool struct {
+type DNSIPPool struct {
 	base  netip.Addr
 	flags []bool
 }
 
-func (pool *DnsIPPool) index(ip netip.Addr) (uint32, bool) {
+func (pool *DNSIPPool) index(ip netip.Addr) (uint32, bool) {
 	ip = ip.Unmap()
 	if !ip.IsValid() || !pool.base.IsValid() || ip.Is4() != pool.base.Is4() || ip.Compare(pool.base) < 0 {
 		return 0, false
@@ -34,23 +34,23 @@ func (pool *DnsIPPool) index(ip netip.Addr) (uint32, bool) {
 	return uint32(index), index < uint64(len(pool.flags))
 }
 
-func (pool *DnsIPPool) reserve(ip netip.Addr) {
+func (pool *DNSIPPool) reserve(ip netip.Addr) {
 	if index, ok := pool.index(ip); ok {
 		pool.flags[index] = true
 	}
 }
-func (pool *DnsIPPool) Capacity() int { return len(pool.flags) }
-func (pool *DnsIPPool) Contains(ip netip.Addr) bool {
+func (pool *DNSIPPool) Capacity() int { return len(pool.flags) }
+func (pool *DNSIPPool) Contains(ip netip.Addr) bool {
 	_, ok := pool.index(ip)
 	return ok
 }
-func (pool *DnsIPPool) Release(ip netip.Addr) {
+func (pool *DNSIPPool) Release(ip netip.Addr) {
 	if index, ok := pool.index(ip); ok {
 		pool.flags[index] = false
 	}
 }
 
-func (pool *DnsIPPool) Alloc(hint string) netip.Addr {
+func (pool *DNSIPPool) Alloc(hint string) netip.Addr {
 	if len(pool.flags) == 0 {
 		return netip.Addr{}
 	}
@@ -71,7 +71,7 @@ func (pool *DnsIPPool) Alloc(hint string) netip.Addr {
 	return pool.address(index)
 }
 
-func (pool *DnsIPPool) address(index int) netip.Addr {
+func (pool *DNSIPPool) address(index int) netip.Addr {
 	if pool.base.Is4() {
 		raw := pool.base.As4()
 		binary.BigEndian.PutUint32(raw[:], binary.BigEndian.Uint32(raw[:])+uint32(index))
@@ -82,20 +82,20 @@ func (pool *DnsIPPool) address(index int) netip.Addr {
 	return netip.AddrFrom16(raw)
 }
 
-func NewDnsIPPool(prefix netip.Prefix) *DnsIPPool {
-	pool := new(DnsIPPool)
+func NewDNSIPPool(prefix netip.Prefix) *DNSIPPool {
+	pool := new(DNSIPPool)
 	if !prefix.IsValid() || prefix.Addr().Is4() && prefix.Bits() > 30 || prefix.Addr().Is6() && (prefix.Addr().Is4In6() || !prefix.Addr().IsPrivate() || prefix.Bits() < 7 || prefix.Bits() > 126) {
 		return pool
 	}
 	pool.base = prefix.Masked().Addr().Next()
-	space := uint64(DnsIPPoolMaxSpace)
+	space := uint64(DNSIPPoolMaxSpace)
 	if prefix.Addr().Is4() {
 		space = (uint64(1) << (32 - prefix.Bits())) - 2
 	} else if 128-prefix.Bits() < 18 {
 		space = (uint64(1) << (128 - prefix.Bits())) - 1
 	}
-	if space > DnsIPPoolMaxSpace {
-		space = DnsIPPoolMaxSpace
+	if space > DNSIPPoolMaxSpace {
+		space = DNSIPPoolMaxSpace
 	}
 	pool.flags = make([]bool, int(space))
 	pool.reserve(prefix.Addr())

@@ -65,7 +65,7 @@ func TestConfigurationResetRequiresPausedCaptureAndPersistsDefaults(t *testing.T
 	require.Equal(t, 200, status)
 	inbound := doc["inbound"].(map[string]any)
 	inbound["name"] = "Custom capture"
-	status, saved := call("PUT", "config", map[string]any{"base_version": doc["version"], "config": doc["config"], "inbound": inbound, "direct_only_confirmed": true})
+	status, saved := call("PUT", "config", map[string]any{"base_version": doc["version"], "config": doc["config"], "inbound": inbound})
 	require.Equal(t, 200, status)
 	run := func(action string) {
 		status, operation := call("POST", "lifecycle/"+action, nil)
@@ -84,7 +84,6 @@ func TestConfigurationResetRequiresPausedCaptureAndPersistsDefaults(t *testing.T
 	require.Equal(t, 409, status, "stale browser must reload")
 	status, reset := call("POST", "config/defaults", map[string]any{"base_version": saved["version"]})
 	require.Equal(t, 200, status)
-	require.Equal(t, false, reset["direct_only_confirmed"])
 	require.Equal(t, "TUN", reset["inbound"].(map[string]any)["name"])
 	require.Equal(t, false, reset["applied"])
 	status, state := call("GET", "state", nil)
@@ -100,5 +99,5 @@ func TestConfigurationResetRequiresPausedCaptureAndPersistsDefaults(t *testing.T
 	defer reopened.Close()
 	require.Equal(t, reset["version"], float64(reopened.State().SavedVersion))
 	require.Equal(t, "TUN", reopened.Document()["inbound"].(control.Inbound).Name)
-	require.Equal(t, "paused", reopened.State().State)
+	require.Equal(t, "paused", reopened.State().DataState)
 }

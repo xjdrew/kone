@@ -9,7 +9,7 @@ import {
   type SetStateAction,
 } from "react";
 import type { ToolTab } from "./tool-panel";
-import { initialTool, takeLaunchToken } from "./startup";
+import { takeLaunchToken } from "./startup";
 import {
   QueryClient,
   QueryClientProvider,
@@ -183,7 +183,7 @@ function Session({ children, resetSession }: { children: ReactNode; resetSession
     queryFn: ({ signal }) => api.document(signal),
     enabled: !!session.data,
   });
-  const [tool, setTool] = useState<ConsoleContext["tool"]>(initialTool);
+  const [tool, setTool] = useState<ConsoleContext["tool"]>(null);
   const [diagnosticTarget, setTarget] = useState("");
   const [ruleDraft, setRuleDraft] = useState<Rule | null>(null);
   function notify(value: Feedback) {

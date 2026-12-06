@@ -37,7 +37,7 @@ func TestResolvedDNSContextPreservesLinkDomainsAndSecurityBoundary(t *testing.T)
 		require.Empty(t, route.Interface)
 	}
 	cfg = defaultConfig().DNS
-	cfg.System = true
+	cfg.Mode = "host"
 	cfg = mergeSystemDNSContext(cfg, context, nil)
 	require.Equal(t, context.DefaultServers, cfg.Servers, "system capture must not recursively use its own system stub")
 	copy := cloneDNSSystemContext(context)
@@ -111,9 +111,9 @@ func TestSystemDNSMergeManualPrecedenceAndKnownFailureNoFallback(t *testing.T) {
 	require.NotEmpty(t, merged.SystemContext.Warnings)
 	root := observed
 	root.StubServers = []string{"127.0.0.53:53"}
-	cfg.System = true
+	cfg.Mode = "host"
 	merged = mergeSystemDNSContext(cfg, root, nil)
-	require.True(t, merged.SystemContext.RequireManual)
+	require.True(t, merged.SystemContext.PublicFallback)
 }
 
 func TestExactSystemDNSNamesDoNotExpandAndAmbiguityFailsClosed(t *testing.T) {
@@ -197,7 +197,7 @@ func TestDNSSystemContextPlatformDispatchIsReadOnlyAndDeterministic(t *testing.T
 					}
 					return nil, errors.New("unexpected discovery command")
 				}
-				observed, err := readDNSSystemContextFor(platform, &dnsconfig.DnsConfig{Servers: []string{"127.0.0.53:53"}, Search: []string{"home.test"}, UseTCP: true}, read, nil)
+				observed, err := readDNSSystemContextFor(platform, &dnsconfig.Config{Servers: []string{"127.0.0.53:53"}, Search: []string{"home.test"}, UseTCP: true}, read, nil)
 				if failure || platform == "unsupported" {
 					require.Error(t, err)
 				} else {
@@ -224,10 +224,10 @@ func TestDNSRuleInterfaceValidationAndRuntimeCapability(t *testing.T) {
 	one := testEngine(t)
 	cfg := one.Snapshot().Config.DNS
 	cfg.Rules = []DNSRouteConfig{{Suffix: "corp.test", Servers: []string{"127.0.0.1:53"}, Interface: "kone-no-such-dns-interface"}}
-	_, err := NewDns(one, cfg)
+	_, err := NewDNS(one, cfg)
 	require.ErrorContains(t, err, "interface is unavailable")
 	cfg.Rules[0].Automatic = true
-	d, err := NewDns(one, cfg)
+	d, err := NewDNS(one, cfg)
 	require.NoError(t, err)
 	require.True(t, d.routes[0].Unavailable)
 	request := new(dns.Msg)
@@ -235,7 +235,7 @@ func TestDNSRuleInterfaceValidationAndRuntimeCapability(t *testing.T) {
 	_, err = d.resolve(context.Background(), request)
 	require.ErrorContains(t, err, "exclusive system DNS scope unavailable")
 	cfg.SystemContext.RequireManual = true
-	_, err = NewDns(one, cfg)
+	_, err = NewDNS(one, cfg)
 	require.ErrorContains(t, err, "requires explicit")
 	interfaces, err := net.Interfaces()
 	require.NoError(t, err)
@@ -253,7 +253,7 @@ func TestDNSRuleInterfaceValidationAndRuntimeCapability(t *testing.T) {
 	address := startDNSListeners(t, private, private)
 	cfg.SystemContext.RequireManual = false
 	cfg.Rules = []DNSRouteConfig{{Suffix: "corp.test", Servers: []string{address}, Interface: device}}
-	d, err = NewDns(one, cfg)
+	d, err = NewDNS(one, cfg)
 	require.NoError(t, err)
 	_, err = d.ResolveContext(context.Background(), "db.corp.test")
 	require.NoError(t, err)

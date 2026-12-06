@@ -153,7 +153,7 @@ func TestConfigAPIAndRuleSimulation(t *testing.T) {
 	}
 	require.Equal(t, 200, request(t, c, token, "GET", "/api/v1/export", nil).Code)
 	require.Equal(t, 400, request(t, c, token, "POST", "/api/v1/config/undo", map[string]any{"base_version": c.doc.Version}).Code)
-	for _, endpoint := range []string{"config", "traffic?flow_ids=one,two&path_ids=x&limit=90000&metric=cumulative", "flows", "dns", "diagnostics", "operations", "sessions", "access/lan"} {
+	for _, endpoint := range []string{"config", "flows?flow_ids=one,two&limit=90000", "dns", "diagnostics", "operations", "sessions", "access/lan"} {
 		require.Equal(t, 200, request(t, c, token, "GET", "/api/v1/"+endpoint, nil).Code, endpoint)
 	}
 	require.Equal(t, 410, request(t, c, token, "GET", "/api/v1/flows/expired", nil).Code)

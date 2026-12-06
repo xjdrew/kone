@@ -101,8 +101,6 @@ func TestApplyLogsEveryOutcomeAndRedactsKnownProxyPassword(t *testing.T) {
 	require.ErrorContains(t, err, "capture is paused")
 	r := currentRequest(c)
 	r.Config["outbounds"] = []map[string]any{{"name": "proxy", "url": "socks5://owner:apply-private-password@127.0.0.1:1080"}}
-	confirmed := true
-	r.DirectOnlyConfirmed = &confirmed
 	_, err = c.Save(r)
 	require.NoError(t, err)
 	require.NoError(t, c.Start(t.Context()))

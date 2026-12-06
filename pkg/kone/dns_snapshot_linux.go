@@ -7,8 +7,8 @@ import (
 	"github.com/xjdrew/kone/pkg/dnsconfig"
 )
 
-func readPlatformDNSConfig() *dnsconfig.DnsConfig {
-	base := dnsconfig.ReadDnsConfig()
+func readPlatformDNSConfig() *dnsconfig.Config {
+	base := dnsconfig.Read()
 	// Unlike libc defaults, an empty file is not evidence of a running localhost
 	// resolver. Report it as undiscovered so the explicit fallback is visible.
 	store := hostResolvFile()

@@ -6,10 +6,10 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useSearch,
   createHashHistory,
   RouterProvider,
   Navigate,
-  useSearch,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import i18n from "./i18n";
@@ -72,10 +72,8 @@ const home = createRoute({
     <Navigate
       to="/traffic"
       search={{
-        view: "overview",
         target: "",
         anchor: "",
-        path_ids: "",
         flow_ids: "",
         window_start: undefined,
         window_end: undefined,
@@ -88,24 +86,13 @@ const traffic = createRoute({
   getParentRoute: () => rootRoute,
   path: "/traffic",
   validateSearch: (search: Record<string, unknown>) => ({
-    view: ["overview", "connections", "dns"].includes(String(search.view))
-      ? String(search.view)
-      : "overview",
     target: String(search.target ?? ""),
     anchor: String(search.anchor ?? ""),
-    path_ids: String(search.path_ids ?? ""),
     flow_ids: String(search.flow_ids ?? ""),
     window_start: typeof search.window_start === "string" ? search.window_start : undefined,
     window_end: typeof search.window_end === "string" ? search.window_end : undefined,
   }),
-  component: function TrafficRoute() {
-    const search = useSearch({ from: "/traffic" });
-    return search.view === "dns" ? (
-      <Navigate to="/dns" search={{ target: search.target }} replace />
-    ) : (
-      <TrafficView />
-    );
-  },
+  component: TrafficView,
 });
 const dns = createRoute({
   getParentRoute: () => rootRoute,

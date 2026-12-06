@@ -10,11 +10,19 @@
 
 ## Bugfixes
 
+- Isolate configuration snapshots, including Smart candidate lists; enforce the rolling health probe budget and keep live/paused acknowledgements consistent.
+
+
 - Read top-bar traffic counters from the capture helper when using privilege separation.
 
 - Keep unresolved health incidents visible after a paused rule save or when evidence expires.
 
 ## Changes
+
+- Remove obsolete Smart APIs, Traffic Paths, ordered rule-version 1, `dns.system`, `policy.smart.enabled`, direct-only confirmation, the duplicate state response field and old profile migrations. Existing old formats must be reconfigured or reset; no compatibility adapters are retained.
+- Limit system DNS discovery to resolver addresses, search suffixes and TCP preference; report unreadable or oversized resolver files instead of hiding the error.
+- Bound health retention to 64 unresolved targets, 32 results and 20 transitions per target, and 7 days / 2,000 targets for other history. Show eviction without claiming recovery; report damaged state instead of silently resetting it.
+
 
 - Remove unused Traffic Paths and legacy Smart page code, obsolete translations and duplicate notification-history metadata; reuse shared field rendering and DNS status types without changing runtime behavior.
 

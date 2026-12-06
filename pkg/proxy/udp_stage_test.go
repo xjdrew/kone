@@ -20,7 +20,7 @@ func TestUDPProxyAuthenticationAndAssociationStagesFromWireEvidence(t *testing.T
 		t.Run(tc.stage, func(t *testing.T) {
 			left, right := net.Pipe()
 			defer right.Close()
-			p, err := FromUrl("socks5://alice:private-password@127.0.0.1:1")
+			p, err := FromURL("socks5://alice:private-password@127.0.0.1:1")
 			require.NoError(t, err)
 			_, err = p.DialUDPContextVia(t.Context(), "example.com:53", func(context.Context, string, string) (net.Conn, error) {
 				return scriptedAuthConn{Conn: left, response: strings.NewReader(string(tc.reply))}, nil
@@ -34,7 +34,7 @@ func TestUDPProxyAuthenticationAndAssociationStagesFromWireEvidence(t *testing.T
 		})
 	}
 	for _, raw := range []string{"socks5://127.0.0.1:1", "ss://aes-128-gcm:private-password@127.0.0.1:1"} {
-		p, err := FromUrl(raw)
+		p, err := FromURL(raw)
 		require.NoError(t, err)
 		want := &net.DNSError{Err: "resolver failed"}
 		_, err = p.DialUDPContextVia(t.Context(), "remote.invalid:53", func(context.Context, string, string) (net.Conn, error) { return nil, want })

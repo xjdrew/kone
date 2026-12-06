@@ -53,7 +53,7 @@ tun="kone-dns-%d"
 stack="%s"
 network="10.207.0.1/24"
 [dns]
-system=true
+mode="host"
 listen-port=53
 servers=["1.1.1.1"]
 [[outbounds]]
@@ -64,6 +64,7 @@ type="FINAL"
 outbound="Fixture"
 `, os.Getpid(), stack)))
 	require.NoError(t, err)
+	cfg.DNS.Servers = []string{routingDNSFixture(t)}
 	return cfg
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -45,23 +46,20 @@ func TestExternalSameRevisionEditIsNotOverwritten(t *testing.T) {
 	require.Equal(t, disk.Inbound.Name, persisted.Inbound.Name)
 }
 
-func TestLegacyProfilesWithoutIDsCanSaveAndKeepStableIdentities(t *testing.T) {
+func TestProfilesWithoutIDsAreRejectedWithoutRewriting(t *testing.T) {
 	directory := t.TempDir()
 	cfg := kone.DefaultConfig()
 	cfg.Outbounds = []kone.OutboundConfig{{Name: "office", URL: "http://127.0.0.1:8080"}}
 	cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "example.com", Outbound: "office"}}
 	path := filepath.Join(directory, "settings.json")
 	require.NoError(t, writeDocument(path, Document{Version: 3, Config: cfg, Inbound: Inbound{ID: "tun-main", Name: "TUN"}}))
-	first, err := readDocument(path)
+	before, err := os.ReadFile(path)
 	require.NoError(t, err)
-	second, err := readDocument(path)
+	_, err = readDocument(path)
+	require.ErrorContains(t, err, "missing its ID")
+	after, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.True(t, sameDocument(first, second))
-	c := testController(t, Options{Directory: directory})
-	_, err = c.Save(currentRequest(c))
-	require.NoError(t, err)
-	require.Equal(t, first.Config.Outbounds[0].ID, c.doc.Config.Outbounds[0].ID)
-	require.Equal(t, first.Config.Rule[0].ID, c.doc.Config.Rule[0].ID)
+	require.Equal(t, before, after)
 }
 
 func TestExactTemporaryRuleValidationAndPortScopes(t *testing.T) {
@@ -88,8 +86,8 @@ func TestExactTemporaryRuleValidationAndPortScopes(t *testing.T) {
 
 type unavailableCaptureData struct{}
 
-func (unavailableCaptureData) TrafficData(kone.TrafficQuery, kone.SankeyOptions) (kone.TrafficSnapshot, kone.SankeySnapshot, error) {
-	return kone.TrafficSnapshot{}, kone.SankeySnapshot{}, errors.New("transport disconnected")
+func (unavailableCaptureData) TrafficData(kone.TrafficQuery) (kone.TrafficSnapshot, error) {
+	return kone.TrafficSnapshot{}, errors.New("transport disconnected")
 }
 func (unavailableCaptureData) FlowRecord(string) (kone.FlowRecord, bool, error) {
 	return kone.FlowRecord{}, false, errors.New("transport disconnected")
@@ -103,7 +101,7 @@ func TestDisconnectedCaptureNeverMasqueradesAsAnEmptyHealthySnapshot(t *testing.
 	c := testController(t, Options{})
 	token := owner(t, c)
 	c.dataSource = unavailableCaptureData{}
-	for _, endpoint := range []string{"traffic", "flows", "flows/a", "dns"} {
+	for _, endpoint := range []string{"flows", "flows/a", "dns"} {
 		require.Equal(t, 503, request(t, c, token, "GET", "/api/v1/"+endpoint, nil).Code)
 	}
 	require.Equal(t, 503, request(t, c, token, "POST", "/api/v1/privacy/clear", nil).Code)

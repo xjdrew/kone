@@ -32,7 +32,7 @@ type fakeLedgerLine struct {
 	Hash     string          `json:"hash"`
 }
 type fakeLedgerPool struct {
-	allocator *DnsIPPool
+	allocator *DNSIPPool
 	reserved  []string
 	owners    map[string]netip.Addr
 	reverse   map[netip.Addr]string
@@ -218,7 +218,7 @@ func (l *fakeIPLedger) apply(entry fakeLedgerEntry) error {
 		if pool != nil || len(l.pools) >= fakeLedgerPoolLimit || len(entry.Reserved) > 8 {
 			return errors.New("duplicate or excessive Fake-IP pool")
 		}
-		allocator := NewDnsIPPool(prefix)
+		allocator := NewDNSIPPool(prefix)
 		if allocator.Capacity() == 0 {
 			return errors.New("unsupported Fake-IP ledger pool")
 		}
@@ -234,7 +234,7 @@ func (l *fakeIPLedger) apply(entry fakeLedgerEntry) error {
 			if len(l.pools) >= fakeLedgerPoolLimit {
 				return errors.New("too many Fake-IP generations")
 			}
-			pool = &fakeLedgerPool{allocator: NewDnsIPPool(prefix), owners: map[string]netip.Addr{}, reverse: map[netip.Addr]string{}}
+			pool = &fakeLedgerPool{allocator: NewDNSIPPool(prefix), owners: map[string]netip.Addr{}, reverse: map[netip.Addr]string{}}
 			l.pools[entry.Pool] = pool
 		}
 		pool.retired = true
@@ -291,7 +291,7 @@ func (l *fakeIPLedger) append(entry fakeLedgerEntry) error {
 	l.size += int64(len(data))
 	return nil
 }
-func (l *fakeIPLedger) register(table *DnsTable) error {
+func (l *fakeIPLedger) register(table *DNSTable) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	key := table.ipNet.String()

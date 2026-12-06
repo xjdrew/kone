@@ -18,23 +18,20 @@ import (
 
 func TestOnlyPasswordConsoleProvidesManagement(t *testing.T) {
 	directory := t.TempDir()
-	// A previously saved managed profile may contain the retired listener.
-	// It must still open safely, without losing capture intent or credentials.
+	// Retired fields are rejected; management remains paused and preserves evidence.
 	configuration := "[general]\nmanager-addr='0.0.0.0:9200'\n[[outbounds]]\nname='office'\nurl='http://user:private-credential@127.0.0.1:8080'\n[[rules]]\ntype='FINAL'\noutbound='office'\n"
 	_, err := kone.ParseConfig([]byte(configuration))
 	require.ErrorContains(t, err, "general.manager-addr was removed")
-	stored, err := json.Marshal(map[string]any{"version": 7, "toml": configuration, "inbound": map[string]any{"id": "tun-existing", "name": "Office", "enabled": false}, "direct_only_confirmed": false})
+	stored, err := json.Marshal(map[string]any{"version": 7, "toml": configuration, "inbound": map[string]any{"id": "tun-existing", "name": "Office", "enabled": false}})
 	require.NoError(t, err)
 	path := filepath.Join(directory, "settings.json")
 	require.NoError(t, os.WriteFile(path, stored, 0600))
 	c, err := control.New(control.Options{Directory: directory})
 	require.NoError(t, err)
 	defer c.Close()
-	require.Empty(t, c.State().ConfigError)
+	require.NotEmpty(t, c.State().ConfigError)
 	require.Equal(t, "paused", c.State().DataState)
-	backup, err := os.ReadFile(path + ".legacy-manager")
-	require.NoError(t, err)
-	require.Equal(t, stored, backup)
+	require.NoFileExists(t, path+".legacy-manager")
 	current, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, stored, current, "merely opening management does not rewrite the existing profile")
@@ -62,5 +59,5 @@ func TestOnlyPasswordConsoleProvidesManagement(t *testing.T) {
 		require.Equal(t, request.status, response.StatusCode, "%s %s: %s", request.method, request.path, body)
 		require.NotContains(t, string(body), "private-credential")
 	}
-	require.Equal(t, uint64(7), c.State().SavedVersion)
+	require.Equal(t, uint64(1), c.State().SavedVersion)
 }

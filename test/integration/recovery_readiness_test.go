@@ -39,7 +39,6 @@ func TestInterruptedStartupRecoveryAllowsCaptureEndToEnd(t *testing.T) {
 	call := recoveryConsole(t, c)
 	status, doc := call("GET", "config", nil)
 	require.Equal(t, 200, status)
-	require.Equal(t, false, doc["direct_only_confirmed"], "legacy confirmation flag is not required")
 	status, readiness := call("GET", "readiness", nil)
 	require.Equal(t, 200, status)
 	require.True(t, readiness["ready"].(bool))
@@ -110,7 +109,7 @@ func TestMachineDNSRecoveryRequiresConfirmationBeforeCaptureEndToEnd(t *testing.
 	require.Equal(t, 200, status)
 	inbound := doc["inbound"].(map[string]any)
 	inbound["enabled"] = true
-	status, _ = call("PUT", "config", map[string]any{"base_version": doc["version"], "config": doc["config"], "inbound": inbound, "direct_only_confirmed": true})
+	status, _ = call("PUT", "config", map[string]any{"base_version": doc["version"], "config": doc["config"], "inbound": inbound})
 	require.Equal(t, 200, status)
 	wait := func(operation map[string]any, wanted string) {
 		t.Helper()

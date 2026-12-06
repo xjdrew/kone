@@ -70,7 +70,7 @@ func diagnosticTCP(snapshot *runtimeSnapshot, outbound string) DiagnosticTCPInfo
 		if !confirmed {
 			stage = proxy.StageTransport
 		}
-		return DiagnosticTCPInfo{Stage: stage, TargetAcknowledged: confirmed, Scheme: entry.proxy.Url.Scheme, PeerKind: "proxy_endpoint"}
+		return DiagnosticTCPInfo{Stage: stage, TargetAcknowledged: confirmed, Scheme: entry.proxy.URL.Scheme, PeerKind: "proxy_endpoint"}
 	}
 	return DiagnosticTCPInfo{Stage: "configuration", PeerKind: "unknown"}
 }

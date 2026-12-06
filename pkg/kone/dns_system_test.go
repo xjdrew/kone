@@ -9,7 +9,7 @@ import (
 )
 
 func TestSystemDNSOptInAndPlatformBoundary(t *testing.T) {
-	require.False(t, DefaultConfig().DNS.System, "CLI/TOML defaults must not opt into system changes")
+	require.False(t, DefaultConfig().DNS.SystemEnabled(), "CLI/TOML defaults must not opt into system changes")
 	require.NoError(t, CheckSystemDNS(context.Background(), DNSConfig{}))
 	cleanup, err := (systemNetwork{}).ConfigureSystemDNS(context.Background(), nil, CoreConfig{}, DNSConfig{})
 	require.NoError(t, err)
@@ -19,8 +19,8 @@ func TestSystemDNSOptInAndPlatformBoundary(t *testing.T) {
 		return
 	}
 	require.False(t, SupportsSystemDNS())
-	require.ErrorContains(t, CheckSystemDNS(context.Background(), DNSConfig{System: true}), "dns.system")
-	cleanup, err = (systemNetwork{}).ConfigureSystemDNS(context.Background(), nil, CoreConfig{}, DNSConfig{System: true})
+	require.ErrorContains(t, CheckSystemDNS(context.Background(), DNSConfig{Mode: "host"}), "Host DNS")
+	cleanup, err = (systemNetwork{}).ConfigureSystemDNS(context.Background(), nil, CoreConfig{}, DNSConfig{Mode: "host"})
 	require.Error(t, err)
 	require.Nil(t, cleanup)
 }

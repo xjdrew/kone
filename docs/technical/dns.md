@@ -41,7 +41,7 @@ DNS 查询和失败是解析事件，不证明业务连接已经进入 TUN。观
 
 ## 系统 DNS 引导
 
-`dns.mode` 分为 Host 与 Gate。管理模式默认 Host；旧 `dns.system=true` 管理配置迁移为 Host，旧 false 保持原行为，不自动开放局域网监听。
+`dns.mode` 分为 Host 与 Gate。管理模式默认 Host；省略 mode 只服务进入 TUN 的 DNS，不开放局域网监听。旧 `dns.system` 字段已删除。
 
 - **Host**：先发现原始系统 DNS，再启动本地 DNS 服务，最后接管系统 DNS；停止时先恢复系统 DNS，再关闭监听。
 - **Gate**：在 `dns.listen-address` / `dns.listen-port`（默认 53）启动 UDP/TCP，不调用系统 DNS 配置接口。管理员负责 DHCP/客户端设置及 Fake-IP 回程路由。
@@ -96,7 +96,7 @@ Darwin utun 是点对点设备，自有 DNS 的系统入口使用已独占监听
 
 ### Windows：独占的本地 NRPT 引导
 
-Windows 支持 `system = true`，要求 `listen-port = 53`。DNS 监听就绪后，KONE 为本次 Wintun 地址创建一条本地 NRPT 根规则 `.`，并确认它在有效策略中被选中。Windows DNS API 优先查询 NRPT；单纯降低适配器 metric 不能保证所有系统查询都选择该适配器。[Windows 名称解析顺序](https://learn.microsoft.com/windows/security/operating-system-security/network-security/vpn/vpn-name-resolution)
+Windows 支持 `mode = "host"`，要求 `listen-port = 53`。DNS 监听就绪后，KONE 为本次 Wintun 地址创建一条本地 NRPT 根规则 `.`，并确认它在有效策略中被选中。Windows DNS API 优先查询 NRPT；单纯降低适配器 metric 不能保证所有系统查询都选择该适配器。[Windows 名称解析顺序](https://learn.microsoft.com/windows/security/operating-system-security/network-security/vpn/vpn-name-resolution)
 
 物理/VPN 适配器的 DNS、metric 和默认路由不会被该引导改写，更具体的内网/VPN NRPT 规则保持优先。已有根规则、域策略使本地规则无效、要求加密 DNS 的全局策略，或无法验证的旧租约会阻止启动；KONE 不替换这些策略。启动前发现真实上游，并排除已有 KONE 根规则和 Wintun DNS 地址，避免第二实例把查询递归送回 KONE。企业 VPN、DoH/DoT 和应用自带解析器仍需按实际部署验收。
 
@@ -127,7 +127,7 @@ Windows 支持 `system = true`，要求 `listen-port = 53`。DNS 监听就绪后
 
 ## 分层证据与持久地址归属
 
-`policy.rule-version = 2` 依次执行系统保护、原始域名/关联 CNAME、IP、FINAL。最多跟随 16 个 CNAME、收集 64 个相关地址；无关 Answer/Additional 不参与决定。DNS 证据缺失或失败保持明确状态，不能视作 IP 未命中；业务协议/端口未出现时只建立捕获入口。获准地址写入决定，直连/代理共用同一候选，不由代理重新解析选择其他 IP。
+当前唯一规则模型依次执行系统保护、原始域名/关联 CNAME、IP、FINAL。最多跟随 16 个 CNAME、收集 64 个相关地址；无关 Answer/Additional 不参与决定。DNS 证据缺失或失败保持明确状态，不能视作 IP 未命中；业务协议/端口未出现时只建立捕获入口。获准地址写入决定，直连/代理共用同一候选，不由代理重新解析选择其他 IP。
 
 新建/重置管理配置默认 IPv6 Fake-IP 子网为 fd00:10:192::/64，网关 ::1、协议栈保留 ::2，Fake-AAAA 与原生 IPv6 出口是否可达分开。ULA CIDR 输入自动转换为首个主机地址/前缀供 TUN 使用；地址池仍受 DnsIPPoolMaxSpace 上限约束。
 
