@@ -142,6 +142,12 @@ func cloneHealthIncident(e HealthIncident) HealthIncident {
 	return e
 }
 func (l *HealthLedger) Observe(domain, scope, reason string, result HealthResult) (HealthIncident, error) {
+	return l.observe(domain, scope, reason, result, "attention")
+}
+
+// observe can retain a business failure as evidence while the target's other
+// ports are still being checked. Only a complete failed check opens attention.
+func (l *HealthLedger) observe(domain, scope, reason string, result HealthResult, status string) (HealthIncident, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	key := healthKey(domain, scope)
@@ -156,7 +162,7 @@ func (l *HealthLedger) Observe(domain, scope, reason string, result HealthResult
 	}
 	e.Generation++
 	if e.Status != "attention" {
-		e.Status = "attention"
+		e.Status = status
 		e.Resolution = ""
 		e.ClosedAt = time.Time{}
 	}
@@ -187,7 +193,8 @@ func (l *HealthLedger) Observe(domain, scope, reason string, result HealthResult
 }
 
 // Resolve is generation-checked so a late probe cannot close a newly reopened
-// incident. Callers must establish that all outstanding fault conditions clear.
+// incident. Callers must establish current reachability or explicit handling;
+// reachability on one port does not claim recovery of the other port failures.
 func (l *HealthLedger) Resolve(domain, scope string, generation uint64, resolution string, now time.Time) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()

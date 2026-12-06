@@ -80,6 +80,7 @@ export function TrafficView() {
   const [status, setStatus] = useWorkspaceState("traffic.status", "");
   const [outbound, setOutbound] = useWorkspaceState("traffic.outbound", "");
   const [frozen, setFrozen] = useWorkspaceState<Traffic | null>("traffic.frozen", null);
+  const [liveEnabled, setLiveEnabled] = useWorkspaceState("traffic.live", true);
   const [selected, setSelected] = useWorkspaceState<Flow | null>("traffic.selected", null);
   const context = useConsole();
   const [rule, setRule] = useWorkspaceState("traffic.rule", "");
@@ -110,13 +111,17 @@ export function TrafficView() {
     queryKey: ["traffic", filter],
     queryFn: ({ signal }) => api.flows(filter, signal),
     enabled: search.view !== "dns" && !frozen,
-    refetchInterval: search.anchor || frozen ? false : 1500,
+    refetchInterval: search.anchor || !liveEnabled ? false : 1500,
+    refetchOnWindowFocus: liveEnabled && !search.anchor,
+    refetchOnReconnect: liveEnabled && !search.anchor,
   });
   const data = frozen ?? result.data;
+  const liveActive = liveEnabled && !search.anchor;
   function changeFilter() {
     setFrozen(null);
   }
   function live() {
+    setLiveEnabled(true);
     changeFilter();
     void navigate({
       to: "/traffic",
@@ -284,30 +289,24 @@ export function TrafficView() {
           </h1>
         </div>
         <div className="actions">
-          {search.view !== "dns" && (
-            <>
-              <Status
-                value={
-                  search.anchor || frozen || data?.frozen
-                    ? "frozen"
-                    : result.error || context.connectionError
-                      ? "stale"
-                      : "live"
-                }
-              />
-              {!data?.frozen && (
-                <Button
-                  onClick={() => {
-                    if (search.anchor || frozen) live();
-                    else if (data) setFrozen(data);
-                  }}
-                  disabled={!data}
-                >
-                  {t(search.anchor || frozen ? "common.resume" : "common.freeze")}
-                </Button>
-              )}
-            </>
-          )}
+          <Button
+            role="switch"
+            aria-checked={liveActive}
+            aria-label={t("traffic.liveRefresh")}
+            className={styles.liveSwitch}
+            title={t(liveActive ? "traffic.disableLive" : "traffic.enableLive")}
+            onClick={() => {
+              if (!liveActive) live();
+              else {
+                setLiveEnabled(false);
+                if (search.view !== "dns" && data) setFrozen(data);
+              }
+            }}
+          >
+            <span aria-hidden="true" className={styles.liveDot} />
+            {t("common.live")}
+          </Button>
+          {!!(result.error || context.connectionError) && <Status value="stale" />}
         </div>
       </header>
       <nav className="viewTabs">
@@ -325,7 +324,7 @@ export function TrafficView() {
       </nav>
       {search.view !== "overview" && filters}
       {search.view === "dns" ? (
-        <DNSView target={filterTarget} />
+        <DNSView target={filterTarget} live={liveActive} onPause={() => setLiveEnabled(false)} />
       ) : (
         <>
           <ErrorNotice
@@ -347,10 +346,10 @@ export function TrafficView() {
               ) : search.view === "overview" ? (
                 <Overview
                   data={data}
+                  live={liveActive}
                   stale={!!result.error || !!context.connectionError}
                   onSelect={(flow) => {
                     setSelected(flow);
-                    setFrozen(data);
                   }}
                   onViewAll={() => {
                     setStatus("active-proxy");
@@ -380,7 +379,10 @@ export function TrafficView() {
                 <Connections
                   key={JSON.stringify(filter)}
                   data={data}
-                  onFreeze={() => setFrozen(data)}
+                  onFreeze={() => {
+                    setLiveEnabled(false);
+                    setFrozen(data);
+                  }}
                   filter={filter}
                   onSelect={setSelected}
                   selected={selected?.id}
@@ -396,11 +398,13 @@ export function TrafficView() {
 }
 function Overview({
   data,
+  live,
   stale,
   onSelect,
   onViewAll,
 }: {
   data: Traffic;
+  live: boolean;
   stale: boolean;
   onSelect: (flow: Flow) => void;
   onViewAll: () => void;
@@ -447,7 +451,6 @@ function Overview({
           <span className="muted">{t("traffic.outboundsUnavailable")}</span>
         )}
       </div>
-      <ConnectionHealth />
       <section className={styles.liveConnections} aria-label={t("traffic.liveConnections")}>
         <header className={styles.liveHeading}>
           <h2>
@@ -521,6 +524,7 @@ function Overview({
           <p className={styles.liveEmpty}>{t("traffic.liveTruncated")}</p>
         )}
       </section>
+      <ConnectionHealth live={live} />
     </>
   );
 }
@@ -617,7 +621,6 @@ function Connections({
                         aria-expanded={expanded.has(group.key)}
                         onClick={() =>
                           setExpanded((previous) => {
-                            onFreeze();
                             return previous.has(group.key)
                               ? new Set<string>()
                               : new Set([group.key]);
@@ -806,37 +809,47 @@ function FlowInspector({ flow, onClose }: { flow: Flow; onClose: () => void }) {
     </aside>
   );
 }
-function DNSView({ target }: { target: string }) {
+function DNSView({
+  target,
+  live,
+  onPause,
+}: {
+  target: string;
+  live: boolean;
+  onPause: () => void;
+}) {
   const { t } = useTranslation();
   const [type, setType] = useWorkspaceState("dns.type", "");
   const [selected, setSelected] = useWorkspaceState<DNSQuery | null>("dns.selected", null);
-  const [frozen, setFrozen] = useWorkspaceState<DNSQuery[] | null>("dns.frozen", null);
   const [page, setPage] = useWorkspaceState("dns.page", 0);
   const data = useQuery({
     queryKey: ["dns"],
     queryFn: ({ signal }) => api.dns(signal),
-    refetchInterval: frozen ? false : 1500,
+    refetchInterval: live ? 1500 : false,
+    refetchOnWindowFocus: live,
+    refetchOnReconnect: live,
   });
   const [expanded, setExpanded] = useWorkspaceState<string[]>("dns.expanded", []);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (!live) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [live]);
   const rows = useMemo(
     () =>
       groupBusinessDNSQueries(
-        (frozen ?? data.data?.queries ?? []).filter(
+        (data.data?.queries ?? []).filter(
           (event) =>
             event.name.toLowerCase().includes(target.toLowerCase()) &&
             (!type || event.type === type),
         ),
       ),
-    [frozen, data.data?.queries, target, type],
+    [data.data?.queries, target, type],
   );
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / 50) - 1));
   function movePage(next: number) {
-    if (!frozen) setFrozen(data.data?.queries ?? []);
+    onPause();
     setPage(next);
   }
   return (
@@ -857,9 +870,6 @@ function DNSView({ target }: { target: string }) {
             <option key={value}>{value}</option>
           ))}
         </select>
-        <Button onClick={() => setFrozen(frozen ? null : (data.data?.queries ?? []))}>
-          {t(frozen ? "common.resume" : "common.freeze")}
-        </Button>
         <span className="spacer" />
         <Link to="/settings" search={{ section: "resolvers" }}>
           {t("dns.configure")}

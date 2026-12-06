@@ -706,22 +706,44 @@ test("@compat health combines ports and saves an outbound choice without a probe
     1,
   );
   await expect(page.getByText("Recent failed connection evidence", { exact: true })).toHaveCount(0);
+  await expect(health.getByRole("button", { name: "Retest", exact: true })).toHaveCount(0);
+  await health.getByRole("button", { name: "www.google.com", exact: true }).click();
+  await expect(health.getByRole("button", { name: "Retest", exact: true })).toBeVisible();
+  await health.getByRole("button", { name: "www.google.com", exact: true }).click();
   await health.getByRole("button", { name: "Choose outbound", exact: true }).click();
-  const editor = health.getByRole("group", { name: "Choose outbound", exact: true });
-  await expect(editor.getByLabel("Match type", { exact: true })).toHaveValue("DOMAIN-SUFFIX");
-  const matchType = editor.getByLabel("Match type", { exact: true });
-  const pattern = editor.getByLabel("Match value", { exact: true });
-  await matchType.selectOption("DOMAIN-KEYWORD");
-  await expect(pattern).toHaveValue("google");
-  await expect(editor).toContainText("every domain containing");
-  await matchType.selectOption("DOMAIN");
-  await expect(pattern).toHaveValue("www.google.com");
-  await matchType.selectOption("DOMAIN-SUFFIX");
-  await pattern.fill("other.example");
-  await expect(editor.getByRole("button", { name: "Local HTTP", exact: true })).toBeDisabled();
-  await pattern.fill("google.com");
-
-  await editor.getByRole("button", { name: "Local HTTP", exact: true }).click();
+  const editor = page.getByRole("menu", { name: "Choose outbound", exact: true });
+  await expect(editor).toContainText("Match type");
+  await expect(editor).toContainText("DOMAIN-SUFFIX");
+  await expect(editor).toContainText("Match value");
+  await expect(editor).toContainText("google.com");
+  await expect(editor.getByRole("textbox")).toHaveCount(0);
+  await expect(editor.getByRole("combobox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(health.getByRole("button", { name: "Choose outbound", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  const viewport = page.viewportSize()!;
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 320, height: 760 });
+  await health.getByRole("button", { name: "Choose outbound", exact: true }).click();
+  await expect
+    .poll(async () => {
+      const box = await editor.boundingBox();
+      return (
+        !!box && box.x >= 0 && box.x + box.width <= 320 && box.y >= 0 && box.y + box.height <= 760
+      );
+    })
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(viewport);
+  await health.getByRole("button", { name: "Choose outbound", exact: true }).click();
+  data.conflict = true;
+  await editor.getByRole("menuitem", { name: "Local HTTP", exact: true }).click();
+  await expect(editor.getByRole("alert")).toContainText("Another editor saved a revision");
+  await expect(editor).toBeVisible();
+  expect(actions).toEqual([]);
+  data.conflict = false;
+  await editor.getByRole("menuitem", { name: "Local HTTP", exact: true }).click();
   await expect.poll(() => actions).toEqual(["rule_applied"]);
   expect(data.document.config.rules[0]).toMatchObject({
     type: "DOMAIN-SUFFIX",
@@ -752,6 +774,7 @@ test("@compat health combines ports and saves an outbound choice without a probe
   entry.temporary = { "443": "Local HTTP" };
   await health.getByRole("button", { name: "Automatically adjusted", exact: true }).click();
   await expect(health.getByText("TCP/443 → Local HTTP")).toBeVisible();
+  await health.getByRole("button", { name: "www.google.com", exact: true }).click();
   await health.getByRole("button", { name: "Pin as manual rule" }).click();
   await expect.poll(() => actions).toEqual(["rule_applied", "pin"]);
   entry.status = "attention";
@@ -768,7 +791,7 @@ test("@compat health combines ports and saves an outbound choice without a probe
   await expect.poll(() => data.document.config.policy?.smart?.["auto-enabled"]).toBe(true);
 
   await health.getByRole("button", { name: "Choose outbound", exact: true }).click();
-  await editor.getByRole("button", { name: "direct", exact: true }).click();
+  await editor.getByRole("menuitem", { name: "direct", exact: true }).click();
   await expect.poll(() => data.document.config.rules[0]!.outbound).toBe("direct");
   await expect(editor).toHaveCount(0);
   await expect(health.getByRole("button", { name: "www.google.com", exact: true })).toBeVisible();
@@ -1252,12 +1275,19 @@ test("@compat overview uses cumulative outbound totals and only lists actual act
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(traffic) });
   });
   await page.goto("/#/traffic?view=overview");
+  const health = page.getByRole("region", { name: "Connection health", exact: true });
+  const liveSwitch = page.getByRole("switch", { name: "Live refresh", exact: true });
+  await expect(liveSwitch).toBeChecked();
+  await expect(liveSwitch).toHaveCSS("color", "rgb(115, 224, 193)");
   const summary = page.getByLabel("Traffic since enabled", { exact: true });
   await expect(summary).toContainText("Direct");
   await expect(summary).toContainText("20 KB");
   await expect(summary).toContainText("1 MB");
   await expect(summary).not.toContainText("B/s");
   const live = page.getByRole("region", { name: "Live connections", exact: true });
+  const liveBox = await live.boundingBox();
+  const healthBox = await health.boundingBox();
+  expect(liveBox!.y).toBeLessThan(healthBox!.y);
   await expect(live.getByRole("heading")).toHaveText("Live connections 2");
   await expect(live.getByRole("button", { name: "active.example:443", exact: true })).toBeVisible();
   await expect(live).toContainText("Browser");
@@ -1270,7 +1300,24 @@ test("@compat overview uses cumulative outbound totals and only lists actual act
   expect(requested).toBe(true);
   await live.getByRole("button", { name: "active.example:443", exact: true }).click();
   await expect(page.locator(".inspector")).toContainText("active.example");
-  await expect(page.getByRole("button", { name: "Resume updates", exact: true })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Live refresh", exact: true })).toBeChecked();
+  await liveSwitch.click();
+  await expect(liveSwitch).not.toBeChecked();
+  const oldUpload = traffic.totals.upload;
+  traffic.totals.upload = 5242880;
+  const healthRequests = () => data.requests.filter((r) => r.path === "/connection-health").length;
+  const stateRequests = () => data.requests.filter((r) => r.path === "/state").length;
+  const beforeHealth = healthRequests();
+  const beforeState = stateRequests();
+  await page.waitForTimeout(3500); // Span both polling periods to verify that Live disables polling.
+  expect(healthRequests()).toBe(beforeHealth);
+  expect(stateRequests()).toBeGreaterThan(beforeState);
+  await expect(summary).not.toContainText("5 MB");
+  await liveSwitch.click();
+  await expect(liveSwitch).toBeChecked();
+  await expect(summary).toContainText("5 MB");
+  await expect.poll(healthRequests).toBeGreaterThan(beforeHealth);
+  traffic.totals.upload = oldUpload;
   await page.reload();
   await expect(summary).toContainText("20 KB");
   await page.setViewportSize({ width: 320, height: 760 });
@@ -1311,4 +1358,23 @@ test("@compat unapplied configuration appears only as a conditional top-bar acti
   await expect(page.locator(".viewHeader p")).toHaveCount(0);
   data.state.running_version = data.state.saved_version;
   await expect(apply).toHaveCount(0);
+});
+
+test("@compat DNS Live switch pauses and resumes polling", async ({ page }) => {
+  const data = await fixture(page);
+  const requests = () => data.requests.filter((r) => r.path === "/dns").length;
+  await page.goto("/#/traffic?view=dns");
+  const live = page.getByRole("switch", { name: "Live refresh", exact: true });
+  await expect(live).toBeChecked();
+  await expect.poll(requests).toBeGreaterThan(1);
+  await live.click();
+  await expect(live).not.toBeChecked();
+  const before = requests();
+  await page.waitForTimeout(2000); // Longer than the DNS refresh period.
+  expect(requests()).toBe(before);
+  await live.focus();
+  await page.keyboard.press("Space");
+  await expect(live).toBeChecked();
+  await expect.poll(requests).toBeGreaterThan(before);
+  await expect(page.getByRole("button", { name: "Freeze view", exact: true })).toHaveCount(0);
 });

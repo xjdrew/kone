@@ -48,7 +48,7 @@ interface HealthState {
   total: number;
   dropped: number;
 }
-export function ConnectionHealth() {
+export function ConnectionHealth({ live }: { live: boolean }) {
   const { t } = useTranslation();
   const region = useRef<HTMLElement>(null);
   const context = useConsole();
@@ -68,8 +68,9 @@ export function ConnectionHealth() {
         `/connection-health?offset=${offset}&limit=100&status=${view}&search=${encodeURIComponent(search)}`,
         { signal },
       ),
-    refetchInterval: editing === undefined ? 3000 : false,
-    refetchOnWindowFocus: editing === undefined,
+    refetchInterval: live && editing === undefined ? 3000 : false,
+    refetchOnWindowFocus: live && editing === undefined,
+    refetchOnReconnect: live && editing === undefined,
     enabled: !!doc,
   });
   const smart = doc?.config.policy?.smart;
@@ -142,7 +143,15 @@ export function ConnectionHealth() {
         });
       }
       await query.refetch();
-      if (!result.apply_error) setEditing(undefined);
+      if (!result.apply_error) {
+        setEditing(undefined);
+        requestAnimationFrame(() => {
+          // An applied rule can remove this row while the menu closes.
+          if (!region.current?.contains(document.activeElement)) {
+            region.current?.querySelector<HTMLButtonElement>('[role="toolbar"] button')?.focus();
+          }
+        });
+      }
     } catch (cause) {
       setError(cause);
     } finally {
@@ -354,59 +363,42 @@ export function ConnectionHealth() {
                     </td>
                     <td aria-label={t("health.column.actions")}>
                       <div className="actions">
-                        <Button
-                          disabled={busy || !running || !context.admin}
-                          onClick={() => action("recheck", e)}
-                        >
-                          {t("health.recheck")}
-                        </Button>
-                        {e.status === "adjusted" && temporary.length > 0 && (
-                          <Button
-                            disabled={busy || !running || !context.admin}
-                            onClick={() => action("pin", e)}
-                          >
-                            {t("health.pin")}
-                          </Button>
-                        )}
-                        <Button
-                          aria-expanded={editing === e.id}
-                          aria-controls={`health-rule-${e.id}`}
-                          disabled={busy || !context.admin}
-                          onClick={() => {
-                            setError(undefined);
-                            setEditing(editing === e.id ? undefined : e.id);
-                          }}
-                        >
-                          {t("health.chooseOutbound")}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                  {editing === e.id && (
-                    <tr className={styles.ruleRow}>
-                      <td colSpan={5} id={`health-rule-${e.id}`}>
                         <TargetOutbound
                           target={e.domain}
                           config={doc.config}
                           busy={busy}
+                          disabled={!context.admin}
                           error={error}
-                          onSelect={(match, outbound) => void chooseOutbound(e, match, outbound)}
-                          onClose={() => {
-                            setEditing(undefined);
-                            region.current
-                              ?.querySelector<HTMLButtonElement>(
-                                `[aria-controls="health-rule-${e.id}"]`,
-                              )
-                              ?.focus();
+                          open={editing === e.id}
+                          onOpenChange={(open) => {
+                            if (busy) return;
+                            setError(undefined);
+                            setEditing(open ? e.id : undefined);
                           }}
+                          onSelect={(match, outbound) => void chooseOutbound(e, match, outbound)}
                         />
-                      </td>
-                    </tr>
-                  )}
+                      </div>
+                    </td>
+                  </tr>
                   {expanded === e.id && (
                     <tr>
                       <td colSpan={5}>
                         <div className={styles.evidenceHeading}>
+                          {e.status === "adjusted" && temporary.length > 0 && (
+                            <Button
+                              disabled={busy || !running || !context.admin}
+                              onClick={() => action("pin", e)}
+                            >
+                              {t("health.pin")}
+                            </Button>
+                          )}
+                          <Button
+                            tone="quiet"
+                            disabled={busy || !running || !context.admin}
+                            onClick={() => action("recheck", e)}
+                          >
+                            {t("health.recheck")}
+                          </Button>
                           <Button tone="quiet" onClick={() => context.setTool("logs")}>
                             {t("nav.logs")}
                           </Button>

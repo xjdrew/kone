@@ -168,3 +168,16 @@
   max-height: 340px;
   overflow: auto;
 }
+
+.liveSwitch {
+  color: var(--muted);
+}
+.liveSwitch[aria-checked="true"] {
+  color: var(--accent);
+}
+.liveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}

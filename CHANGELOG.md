@@ -12,9 +12,11 @@
 
 - Read top-bar traffic counters from the capture helper when using privilege separation.
 
-- Keep unresolved health incidents visible after a paused rule save or recovery of an unrelated business port.
+- Keep unresolved health incidents visible after a paused rule save or when evidence expires.
 
 ## Changes
+
+- Use one green Live toggle for Traffic refresh, show live proxy connections before health, and keep only fully unreachable targets in Needs attention; preserve partial failures in history. Choose outbounds from a menu with read-only match scope, and move Retest into target details.
 
 - CI and its container build use the Go toolchain declared in `go.mod`. Local development supports Go 1.27.0 and recommends Go 1.27.4.
 
