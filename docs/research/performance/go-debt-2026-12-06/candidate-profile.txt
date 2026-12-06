@@ -1,8 +1,0 @@
-goos: linux
-goarch: amd64
-pkg: github.com/xjdrew/kone/pkg/kone
-cpu: Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz
-BenchmarkObservationQueries/Snapshot/ActiveUpdatesfalse-2         	    5745	    183978 ns/op	  192876 B/op	     113 allocs/op
-BenchmarkObservationQueries/Snapshot/ActiveUpdatestrue-2          	    5161	    213103 ns/op	  192864 B/op	     113 allocs/op
-PASS
-ok  	github.com/xjdrew/kone/pkg/kone	2.714s

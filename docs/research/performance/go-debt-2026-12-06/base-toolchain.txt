@@ -1,5 +1,0 @@
-go version go1.27.4 linux/amd64
-linux
-amd64
-go1.27.4
-0
