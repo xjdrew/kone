@@ -9,6 +9,7 @@
 | 测量开销 | [性能观察](development/performance.md) | 问题指标 → 采样 → 基准 → 分析复验 → 原生数据 → 结论 |
 | 交付程序 | [打包与发布](development/packaging.md) | 前提产物 → 本地打包 → 验证 → 版本 → 发布 → 回退 |
 | 定义产品 | [产品 PRD](requirements/prd.md) | 问题用户 → 目标范围 → 能力 → 需求 → 约束 → 验收 → 风险 |
+| 评审 Go 技术债务 | [研究与偿还方案](research/go-technical-debt-2026-12-06.md)、[决策备忘](research/go-technical-debt-memo-2026-12-06.md) | master 证据 → 正确性与资源 → 退役代码与测试 → 状态及包职责 → 分批验收 → 待确认决策 |
 | 讨论未来方向 | [技术边界与产品研究](research/product-direction-2026-11-07.md) | 实现边界 → 复现实验 → 竞品 → smart/app → 路线与验收建议 |
 | 研究应用分流 | [Windows/macOS 应用规则](research/application-routing-platforms-2026-11-07.md) | 当前缺口 → 系统身份能力 → Windows/macOS 路线 → 模式结合 → 原型验收 |
 | 评审策略边界修复 | [四池规则与稳定 Fake-IP proposal](proposals/policy-layers-and-fake-ip.md) | 四个问题 → 分层与证据 → 地址一致性 → 持久归属 → 限制与验收 |
