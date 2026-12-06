@@ -154,7 +154,7 @@ test("@compat default direct routing starts immediately; only real blockers requ
   );
   await dialog.getByRole("button", { name: "Check again" }).click();
   await expect(page.locator(".errorToast")).toBeVisible();
-  await page.locator(".errorToast").getByText("Technical details").click();
+  await page.locator(".errorToast").getByText("View details").click();
   await expect(page.locator(".errorToast")).toContainText("Host check failed");
   await page.unroute("**/api/v1/readiness");
 
@@ -236,7 +236,12 @@ test("traffic evidence creates one precise TCP rule and scoped undo restores it"
     ports: [443],
     outbound: "Local HTTP",
   });
+  await page
+    .locator("footer")
+    .getByRole("button", { name: /^Status/ })
+    .click();
   await page.getByRole("button", { name: "Undo this change" }).click();
+  await page.keyboard.press("Escape");
   await expect.poll(() => data.document.config.rules.length).toBe(2);
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await page.getByRole("button", { name: /www.google.com:.*B\/s/ }).click();
@@ -291,9 +296,18 @@ test("remote session loss removes protected data and read-only actions are disab
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Network overview" })).toBeVisible();
   await expect(page.getByRole("switch", { name: "Enable proxy" })).toBeDisabled();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Interface", exact: true }).click();
+  await page.getByLabel("Theme", { exact: true }).selectOption("light");
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("kone.status-history.v1")!).length),
+  ).toBeGreaterThan(0);
   data.authenticated = false;
   await expect(page.getByRole("heading", { name: "Open your network workspace" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Network overview" })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("kone.status-history.v1")!)),
+  ).toEqual([]);
   expect(
     data.requests.filter((request) => request.path === "/config" && request.method === "PUT"),
   ).toHaveLength(0);
@@ -766,7 +780,7 @@ test("@compat health combines ports and saves an outbound choice without a probe
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("@compat comfortable changes typography and offline errors stay out of page flow", async ({
+test("@compat comfortable density and docked tools retain error history and resize", async ({
   page,
 }) => {
   const data = await fixture(page);
@@ -785,21 +799,30 @@ test("@compat comfortable changes typography and offline errors stay out of page
   expect((await main.boundingBox())!.y).toBe(top);
   await expect(page.locator(".errorToast")).toHaveCount(0, { timeout: 12000 });
   const bounds = await main.boundingBox();
-  await page.getByRole("button", { name: "Notifications 1", exact: true }).click();
+  await page.getByRole("button", { name: "Status 1", exact: true }).click();
   const panel = page.getByRole("region", { name: "Tools", exact: true });
-  await expect(panel.getByRole("tabpanel", { name: /Notifications/ })).toContainText(
+  await expect(panel.getByRole("tabpanel", { name: /Status/ })).toContainText(
     "Cannot reach this KONE host",
   );
-  expect(await main.boundingBox()).toEqual(bounds);
+  const dockedBounds = await main.boundingBox();
+  expect(dockedBounds!.height).toBeLessThan(bounds!.height);
+  expect(dockedBounds!.y).toBe(bounds!.y);
   await panel.getByRole("tab", { name: "Diagnostics", exact: true }).click();
   await expect(panel.getByRole("tabpanel", { name: "Diagnostics", exact: true })).toBeVisible();
   await panel.getByRole("tab", { name: "Diagnostics", exact: true }).press("ArrowRight");
   await expect(panel.getByRole("tab", { name: "Logs", exact: true })).toBeFocused();
   await expect(page.locator("#tool-panel")).toHaveCount(1);
-  expect(await main.boundingBox()).toEqual(bounds);
+  expect(await main.boundingBox()).toEqual(dockedBounds);
+  const splitter = panel.getByRole("separator", { name: "Resize tool panel" });
+  const height = Number(await splitter.getAttribute("aria-valuenow"));
+  await splitter.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(splitter).toHaveAttribute("aria-valuenow", String(height + 20));
+  expect((await main.boundingBox())!.height).toBe(dockedBounds!.height - 20);
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Notifications 1", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Status 1", exact: true })).toBeFocused();
+  expect(await main.boundingBox()).toEqual(bounds);
 });
 
 test("@compat recovery explains eligibility and follows the task through reinspection", async ({
@@ -1081,4 +1104,119 @@ test("@compat shift ranges follow visible rules and change outbounds in one save
   await expect(
     page.getByRole("checkbox", { name: "Edit google.com", exact: true }),
   ).not.toBeChecked();
+});
+
+test("@compat Status retains named saves on reload, restores panel height and reports undo conflicts", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  await page.goto("/#/policy");
+  await page.getByRole("button", { name: "Add rule", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Domain / address / country", { exact: true }).fill("status.example");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(page.locator("footer")).toContainText("Save proxy rules: status.example");
+  await page.locator("footer").getByRole("button", { name: "Status", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Tools", exact: true });
+  await expect(panel).toContainText("Saved. Enable the proxy when ready.");
+  await expect(panel.getByText("status.example", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Technical details", { exact: true })).toHaveCount(0);
+  data.document.version++;
+  data.state.saved_version = data.document.version;
+  await panel.getByRole("button", { name: "Undo this change" }).click();
+  await expect(panel).toContainText("Undo configuration change");
+  await expect(panel).toContainText(
+    "Settings changed elsewhere. Your draft is retained; reload and compare before saving.",
+  );
+  expect(data.document.config.rules.some((rule) => rule.pattern === "status.example")).toBe(true);
+  const splitter = panel.getByRole("separator");
+  const initialHeight = Number(await splitter.getAttribute("aria-valuenow"));
+  const box = (await splitter.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 30, { steps: 3 });
+  await page.mouse.up();
+  await expect(splitter).toHaveAttribute("aria-valuenow", String(initialHeight + 30));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Proxy rules", exact: true })).toBeVisible();
+  await page
+    .locator("footer")
+    .getByRole("button", { name: /^Status/ })
+    .click();
+  await expect(panel).toContainText("Save proxy rules");
+  await expect(panel.getByRole("button", { name: "Undo this change" })).toHaveCount(0);
+  await expect(panel.getByRole("separator")).toHaveAttribute(
+    "aria-valuenow",
+    String(initialHeight + 30),
+  );
+  await panel.getByRole("button", { name: "Clear history", exact: true }).click();
+  await expect(panel).toContainText("No activity yet");
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("kone.status-history.v1")!)),
+  ).toEqual([]);
+});
+
+test("@compat Status tracks multiple tasks while closed and resumes task tracking after refresh", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  let serial = 0;
+  await page.route("**/api/v1/lifecycle/preflight", (route) => {
+    const operation = {
+      id: `preflight-${++serial}`,
+      kind: "preflight",
+      status: "running",
+      stage: "configuration",
+      started_at: new Date().toISOString(),
+    };
+    data.operations.push(operation);
+    return route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify(operation),
+    });
+  });
+  await page.goto("/#/settings?section=capture");
+  const review = page.getByRole("button", { name: "Review readiness", exact: true });
+  await review.click();
+  await expect.poll(() => data.operations.length).toBe(1);
+  await review.click();
+  await expect.poll(() => data.operations.length).toBe(2);
+  await expect(page.locator("#tool-panel")).toHaveCount(0);
+  data.operations[0]!.status = "succeeded";
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          JSON.parse(sessionStorage.getItem("kone.status-history.v1")!).find(
+            (entry: { operationId?: string }) => entry.operationId === "preflight-1",
+          )?.status,
+      ),
+    )
+    .toBe("succeeded");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  data.operations[1]!.status = "failed";
+  data.operations[1]!.error = "Fixture preflight failed";
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          JSON.parse(sessionStorage.getItem("kone.status-history.v1")!).find(
+            (entry: { operationId?: string }) => entry.operationId === "preflight-2",
+          )?.status,
+      ),
+    )
+    .toBe("failed");
+  await expect(page.locator("#tool-panel")).toHaveCount(0);
+  await page
+    .locator("footer")
+    .getByRole("button", { name: /^Status/ })
+    .click();
+  const panel = page.getByRole("region", { name: "Tools", exact: true });
+  await expect(panel.getByText("Check proxy readiness", { exact: true })).toHaveCount(2);
+  await panel.getByText("View details", { exact: true }).first().click();
+  await expect(panel).toContainText("Fixture preflight failed");
 });

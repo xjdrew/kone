@@ -1,5 +1,6 @@
+import { LatestStatus, StatusCount } from "./components/status-history";
 import { toolTabs } from "./tool-panel";
-import { ErrorToasts, NotificationCount } from "./components/error-history";
+import { ErrorToasts } from "./components/error-history";
 import { useEffect, useState, useRef } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -37,8 +38,7 @@ export function Shell() {
   }, []);
   const navigate = useNavigate();
   const location = useLocation();
-  const { state, admin, connectionError, tool, setTool, toast, notify, operation, ruleDraft } =
-    context;
+  const { state, admin, connectionError, tool, setTool, operation, ruleDraft } = context;
   useEffect(() => {
     if (location.pathname !== "/settings") context.workspace.set("returnHref", location.href);
   }, [location.pathname, location.href, context.workspace]);
@@ -47,7 +47,6 @@ export function Shell() {
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const [authorizationExpected, setAuthorizationExpected] = useState(false);
   const running = state.data_state === "running" || state.state === "running";
   const policyMode =
     context.document?.config.policy?.mode ||
@@ -67,10 +66,11 @@ export function Shell() {
     setBusy(true);
     setError(null);
     try {
+      let authorizationExpected = false;
       if (!running) {
         const result = await api.readiness();
-        setAuthorizationExpected(
-          result.checks.some((check) => check.code === "privileges" && check.severity === "info"),
+        authorizationExpected = result.checks.some(
+          (check) => check.code === "privileges" && check.severity === "info",
         );
         if (!canEnable(result)) {
           setReadiness(result);
@@ -78,7 +78,7 @@ export function Shell() {
         }
       }
       const op = await api.lifecycle(running ? "pause" : "start");
-      context.track(op);
+      context.track(op, authorizationExpected);
       setReadiness(null);
     } catch (caught) {
       setError(caught);
@@ -144,6 +144,7 @@ export function Shell() {
       },
     },
     { id: "diagnostics", label: t("nav.diagnostics"), run: () => setTool("diagnostics") },
+    { id: "status", label: t("nav.status"), run: () => setTool("status") },
     { id: "logs", label: t("nav.logs"), run: () => setTool("logs") },
     ...languages.map((language) => ({
       id: language.tag,
@@ -341,31 +342,6 @@ export function Shell() {
       </main>
       {tool && <Tools />}
       <ErrorToasts />
-      {toast && (
-        <output className="toast">
-          <div>
-            {t(toast.key)}
-            {toast.details && (
-              <details>
-                <summary>{t("common.details")}</summary>
-                <pre>{toast.details}</pre>
-              </details>
-            )}
-          </div>
-          {toast.undo && (
-            <Button
-              onClick={() => {
-                void toast.undo!().catch(setError);
-              }}
-            >
-              {t("common.undo")}
-            </Button>
-          )}
-          <Button tone="quiet" aria-label={t("common.close")} onClick={() => notify(null)}>
-            ×
-          </Button>
-        </output>
-      )}
       <footer ref={statusbar} className="statusbar">
         <div className="toolTabs">
           {toolTabs.map((tab) => (
@@ -377,40 +353,11 @@ export function Shell() {
               aria-pressed={tool === tab}
               onClick={() => setTool(tool === tab ? null : tab)}
             >
-              {t(`nav.${tab}`)} {tab === "notifications" && <NotificationCount />}
+              {t(`nav.${tab}`)} {tab === "status" && <StatusCount />}
             </button>
           ))}
         </div>
-        {operation && (
-          <span className="operation">
-            <Status value={operation.status} />
-            <span>
-              {t(
-                authorizationExpected &&
-                  operation.kind === "start" &&
-                  operation.status === "running"
-                  ? "proxy.awaitingAuthorization"
-                  : `stage.${operation.stage}`,
-                { defaultValue: t("common.details") },
-              )}
-            </span>
-            {operation.error && (
-              <button
-                onClick={() => {
-                  setError(
-                    new ApiError(operation.error_code ?? "request", 0, {
-                      code: operation.error_code ?? "request",
-                      details: operation.error,
-                    }),
-                  );
-                }}
-              >
-                {t("common.details")}
-              </button>
-            )}
-          </span>
-        )}
-        <span className="privacyLabel">{t("common.privacy")}</span>
+        <LatestStatus />
       </footer>
       <Modal open={commands} onClose={() => setCommands(false)} title={t("nav.commands")}>
         <input

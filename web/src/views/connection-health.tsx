@@ -117,7 +117,6 @@ export function ConnectionHealth() {
       if (kind !== "recheck") {
         region.current?.querySelector<HTMLButtonElement>('[role="toolbar"] button')?.focus();
       }
-      if (kind === "handled") context.notify({ key: "health.handledDone" });
     } catch (cause) {
       setError(cause);
     } finally {

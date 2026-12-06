@@ -492,3 +492,100 @@ test("IPv6 subnet inputs show canonical networks and usable TUN gateways", () =>
   ])
     expect(ipv6Subnet(input)).toBeUndefined();
 });
+
+test("Status follows concurrent operations, preserves uncertainty and separates saved from applied", async () => {
+  const {
+    beginStatus,
+    finishStatus,
+    updateOperation,
+    failStatus,
+    statusSnapshot,
+    resetStatus,
+    clearStatus,
+  } = await import("../src/status-history");
+  resetStatus();
+  const start = beginStatus({ key: "status.action.start" });
+  const diagnostic = beginStatus({ key: "status.action.diagnose", target: "example.com:443" });
+  const operation = {
+    id: "start-1",
+    kind: "start",
+    status: "running",
+    stage: "start",
+    started_at: new Date().toISOString(),
+  };
+  finishStatus(start, operation);
+  finishStatus(diagnostic, { ...operation, id: "diag-1", kind: "diagnostics" });
+  clearStatus();
+  expect(statusSnapshot()).toHaveLength(2);
+  updateOperation({ ...operation, status: "succeeded" });
+  updateOperation({
+    ...operation,
+    id: "diag-1",
+    kind: "diagnostics",
+    status: "succeeded",
+    result: { results: [{ status: "reachable" }, { status: "failed" }] },
+  });
+  expect(statusSnapshot().find((entry) => entry.id === start)?.status).toBe("succeeded");
+  expect(statusSnapshot().find((entry) => entry.id === diagnostic)).toMatchObject({
+    status: "warning",
+    probes: { total: 2, failed: 1 },
+  });
+  const save = beginStatus({ key: "status.action.saveConfig" });
+  finishStatus(save, { version: 8, applied: false });
+  expect(statusSnapshot()[0]).toMatchObject({
+    status: "succeeded",
+    result: "common.savedPaused",
+    version: 8,
+  });
+  finishStatus(save, { version: 8, applied: false, apply_error: "application failed" });
+  expect(statusSnapshot()[0]).toMatchObject({
+    status: "warning",
+    result: "common.savedNotApplied",
+  });
+  const write = beginStatus({ key: "status.action.apply" });
+  failStatus(write, new ApiError("timeout", 0, { code: "timeout" }, true));
+  expect(statusSnapshot()[0]).toMatchObject({ status: "unknown", uncertain: true });
+  resetStatus();
+});
+
+test("Status restores bounded history, coalesces errors and excludes secrets and polling successes", async () => {
+  const {
+    beginStatus,
+    finishStatus,
+    statusSnapshot,
+    resetStatus,
+    recordStatusError,
+    readStatusHistory,
+    requestActivity,
+  } = await import("../src/status-history");
+  resetStatus();
+  expect(requestActivity("/state", "GET", undefined)).toBeUndefined();
+  expect(requestActivity("/operations/task", "GET", undefined)).toBeUndefined();
+  expect(requestActivity("/session", "POST", { password: "secret" })).toBeUndefined();
+  const activity = requestActivity("/auth/password", "POST", {
+    password: "secret",
+    confirm_password: "secret",
+  })!;
+  expect(JSON.stringify(activity)).not.toContain("secret");
+  const pending = beginStatus(activity);
+  for (let i = 0; i < 105; i++) {
+    const id = beginStatus({ key: "status.action.saveConfig" });
+    finishStatus(id, { version: i, applied: true, config: { password: "secret" } });
+  }
+  expect(statusSnapshot()).toHaveLength(100);
+  expect(statusSnapshot().some((entry) => entry.id === pending)).toBe(true);
+  expect(JSON.stringify(statusSnapshot())).not.toContain("secret");
+  const restored = readStatusHistory(JSON.stringify(statusSnapshot()));
+  expect(restored.find((entry) => entry.id === pending)).toMatchObject({
+    status: "unknown",
+    result: "common.uncertain",
+  });
+  expect(readStatusHistory("bad-json")).toEqual([]);
+  expect(readStatusHistory('[{"id":"invalid","first":1,"last":null}]')).toEqual([]);
+  resetStatus();
+  for (let i = 0; i < 5; i++) recordStatusError(new ApiError("offline"));
+  expect(statusSnapshot()).toHaveLength(1);
+  expect(statusSnapshot()[0]?.count).toBe(5);
+  clearSession();
+  expect(statusSnapshot()).toHaveLength(0);
+});

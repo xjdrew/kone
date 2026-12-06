@@ -2,6 +2,8 @@
 
 ## Features
 
+- Unify Web operation feedback and notifications in Status with session history, and dock Diagnostics, Logs and Status below the workspace with an adjustable height.
+
 - Pin a verified temporary outbound with its exact target and TCP ports, and range-select rules or outbounds for bulk edits.
 
 ## Bugfixes

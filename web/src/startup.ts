@@ -13,9 +13,11 @@ const legacy: Record<string, string> = {
   diagnostics: "/traffic?view=overview",
   logs: "/traffic?view=overview",
   notifications: "/traffic?view=overview",
+  status: "/traffic?view=overview",
 };
 const initial = location.hash.slice(1);
-export const initialTool = toolTabs.find((tab) => tab === initial) ?? null;
+export const initialTool =
+  initial === "notifications" ? "status" : (toolTabs.find((tab) => tab === initial) ?? null);
 if (token || legacy[initial]) {
   history.replaceState(
     null,

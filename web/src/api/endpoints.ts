@@ -1,5 +1,6 @@
 import { query, request } from "./client";
 import { normalizeRuleTarget } from "../target-rule";
+import type { Activity } from "../status-history";
 import type {
   Document,
   RuntimeState,
@@ -40,7 +41,8 @@ export const api = {
   readiness: () => request<Readiness>("/readiness"),
   validate: (body: SaveRequest) =>
     request<Validation>("/config/validate", { method: "POST", body }),
-  save: (body: SaveRequest) => request<Document>("/config", { method: "PUT", body }),
+  save: (body: SaveRequest, activity?: Activity | false) =>
+    request<Document>("/config", { method: "PUT", body, activity }),
   lifecycle: (action: string, body: object = {}) =>
     request<Operation>(`/lifecycle/${action}`, { method: "POST", body }),
   apply: () => request<Operation>("/config/apply", { method: "POST", body: {} }),

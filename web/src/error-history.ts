@@ -1,4 +1,5 @@
 import type { Notice } from "./model";
+import { recordStatusError } from "./status-history";
 export interface ClientError {
   code: string;
   status: number;
@@ -25,9 +26,10 @@ export function globalError(error: ClientError) {
 function publish() {
   for (const listener of listeners) listener();
 }
-export function recordError(error: ClientError) {
+export function recordError(error: ClientError, hasActivity = false) {
   if (!globalError(error) || seen.has(error)) return;
   seen.add(error);
+  if (!hasActivity) recordStatusError(error);
   const now = Date.now();
   const previous = snapshot.entries.find(
     (e) =>

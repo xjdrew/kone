@@ -71,8 +71,10 @@ export function useTargetActions(target: string, protocol?: string): Action[] {
       label: t("common.copy"),
       run: () => {
         void copyText(target)
-          .then(() => context.notify({ key: "common.copied" }))
-          .catch((error: Error) => context.notify({ key: "api.request", details: error.message }));
+          .then(() => context.notify({ key: "status.action.copyTarget", target }))
+          .catch((error: Error) =>
+            context.notify({ key: "access.copyFailed", target, details: error.message }),
+          );
       },
     },
   ];

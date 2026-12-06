@@ -109,10 +109,6 @@ export function SmartPolicy({ global }: { global: boolean }) {
         setPreview(undefined);
         if (action === "accept") {
           await context.refresh();
-          context.notify({
-            key: result.apply_error ? "common.savedNotApplied" : "smart.accepted",
-            details: result.apply_error,
-          });
         }
         await state.refetch();
       }
