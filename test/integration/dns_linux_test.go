@@ -163,7 +163,7 @@ func TestSystemDNSTransportsAndExclusiveSplitResolver(t *testing.T) {
 			t.Fatal("local DNS fixture did not start")
 		}
 	}
-	cfg.DNS.Servers = []string{"127.0.0.1:1"}
+	cfg.DNS.Servers = []string{routingDNSFixture(t)}
 	cfg.DNS.Rules = []kone.DNSRouteConfig{{Suffix: "corp", Servers: []string{listener.Addr().String()}}}
 	cfg.Outbounds = []kone.OutboundConfig{{Name: "office", URL: "http://127.0.0.1:1"}}
 	cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "virtual.example", Outbound: "office"}, {Schema: "FINAL", Outbound: kone.BuiltinDirect}}

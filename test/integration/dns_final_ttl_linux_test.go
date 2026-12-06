@@ -41,11 +41,14 @@ func TestSystemDNSFinalProxyExpiresKnownDirectAddress(t *testing.T) {
 	t.Cleanup(func() { packet.Close(); <-packetDone })
 	upstream, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	require.NoError(t, err)
-	var changed atomic.Bool
+	var phase atomic.Int32
 	resolverReady, resolverDone := make(chan struct{}), make(chan struct{})
 	resolver := &dns.Server{PacketConn: upstream, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, request *dns.Msg) {
-		address := "127.0.0.2"
-		if changed.Load() {
+		address := "192.0.2.2"
+		if phase.Load() == 1 {
+			address = "127.0.0.2"
+		}
+		if phase.Load() == 2 {
 			// The refreshed target must not be loopback: local addresses now
 			// deliberately bypass proxy rules to prevent recursive capture.
 			address = "192.0.2.3"
@@ -70,10 +73,13 @@ func TestSystemDNSFinalProxyExpiresKnownDirectAddress(t *testing.T) {
 	require.Len(t, response.Answer, 1)
 	fake := response.Answer[0].(*dns.A).A.String()
 	_, initial := one.DNSSnapshot()
-	require.Nil(t, initial["rotating-default.example"].RealIP, "the initial domain-only proxy decision retains remote DNS")
+	require.NotNil(t, initial["rotating-default.example"])
+	require.Equal(t, "192.0.2.2", initial["rotating-default.example"].RealIP.String())
+	phase.Store(1)
+	time.Sleep(1100 * time.Millisecond)
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	// Explicit UDP fallback learns real DNS data. Its earlier IP rule then
-	// selects direct even though the domain-only default remains a proxy.
+	// A retained Fake-IP must refresh into the protected loopback candidate;
+	// later expiry must allow a new public candidate to use FINAL again.
 	seed, err := net.DialTimeout("udp4", net.JoinHostPort(fake, port), 2*time.Second)
 	require.NoError(t, err)
 	seed.SetDeadline(time.Now().Add(2 * time.Second))
@@ -99,7 +105,7 @@ func TestSystemDNSFinalProxyExpiresKnownDirectAddress(t *testing.T) {
 	get("old direct connection")
 	_, before := one.DNSSnapshot()
 	require.Equal(t, "127.0.0.2", before["rotating-default.example"].RealIP.String())
-	changed.Store(true)
+	phase.Store(2)
 	time.Sleep(1100 * time.Millisecond)
 	get("old direct connection")
 	require.Equal(t, int32(1), oldConnections.Load(), "TTL expiry and health probes must preserve the existing TCP connection")

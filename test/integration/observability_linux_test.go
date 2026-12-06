@@ -50,8 +50,8 @@ func TestSystemLifecycleTrafficObservability(t *testing.T) {
 	if record.ID == "" || record.Upload == 0 || record.Download == 0 || record.RuleID != "observed-rule" || record.ExpectedOutbound != "monitor" || record.EffectiveOutbound != "monitor" || record.DomainSource != "fake-ip" {
 		t.Fatalf("incomplete real flow observation: %+v", record)
 	}
-	if record.RealDestination != "" {
-		t.Fatalf("proxy endpoint must not be invented as business destination: %s", record.RealDestination)
+	if record.RealDestination != "203.0.113.9:80" {
+		t.Fatalf("observation must identify the verified target, not the proxy endpoint: %s", record.RealDestination)
 	}
 	totals := one.TrafficObserver().Totals()
 	if totals.Bytes != record.Upload+record.Download {

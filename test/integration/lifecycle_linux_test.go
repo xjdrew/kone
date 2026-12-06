@@ -73,6 +73,7 @@ listen-port=%d
 	if stack := os.Getenv("KONE_TEST_STACK"); stack != "" {
 		cfg.Core.Stack = stack
 	}
+	cfg.DNS.Servers = []string{routingDNSFixture(t)}
 	return cfg
 }
 

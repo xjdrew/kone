@@ -157,7 +157,11 @@ func darwinLocalDNS(t *testing.T) string {
 	server := &dns.Server{PacketConn: packet, NotifyStartedFunc: func() { close(ready) }, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
 		response := new(dns.Msg)
 		response.SetReply(r)
-		response.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IPv4(127, 0, 0, 1)}}
+		address := "203.0.113.9"
+		if r.Question[0].Name == "udp.darwin.test." {
+			address = "127.0.0.1"
+		}
+		response.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP(address)}}
 		w.WriteMsg(response)
 	})}
 	done := make(chan error, 1)
@@ -267,7 +271,7 @@ func TestSystemDarwinUTUN(t *testing.T) {
 				cfg.DNS.Servers = []string{darwinLocalDNS(t)}
 				upstream := darwinConnectProxy(t)
 				cfg.Outbounds = []kone.OutboundConfig{{Name: "local-proxy", URL: upstream.URL, UDPFallback: kone.BuiltinDirect}}
-				cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "tcp.darwin.test", Outbound: "local-proxy"}, {Schema: "DOMAIN", Pattern: "udp.darwin.test", Outbound: "local-proxy"}, {Schema: "FINAL", Outbound: kone.BuiltinDirect}}
+				cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "tcp.darwin.test", Outbound: "local-proxy"}, {Schema: "DOMAIN", Pattern: "udp.darwin.test", Protocol: "udp", Outbound: "local-proxy"}, {Schema: "FINAL", Outbound: kone.BuiltinDirect}}
 				one := darwinCreate(t, cfg)
 				ctx, cancel := context.WithCancel(context.Background())
 				done := make(chan error, 1)

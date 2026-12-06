@@ -93,7 +93,7 @@ func darwinExtraIPv6Prefix(cfg *kone.KoneConfig, number byte) netip.Prefix {
 	return netip.PrefixFrom(netip.AddrFrom16(address), 120)
 }
 
-func darwinIPv6Resolver(t *testing.T) (string, *atomic.Int32) {
+func darwinIPv6Resolver(t *testing.T, address string) (string, *atomic.Int32) {
 	t.Helper()
 	packet, err := net.ListenPacket("udp6", "[::1]:0")
 	require.NoError(t, err)
@@ -106,7 +106,7 @@ func darwinIPv6Resolver(t *testing.T) (string, *atomic.Int32) {
 		for _, question := range request.Question {
 			header := dns.RR_Header{Name: question.Name, Rrtype: question.Qtype, Class: dns.ClassINET, Ttl: 60}
 			if question.Qtype == dns.TypeAAAA {
-				answer.Answer = append(answer.Answer, &dns.AAAA{Hdr: header, AAAA: net.IPv6loopback})
+				answer.Answer = append(answer.Answer, &dns.AAAA{Hdr: header, AAAA: net.ParseIP(address)})
 			} else if question.Qtype == dns.TypeA {
 				answer.Answer = append(answer.Answer, &dns.A{Hdr: header, A: net.IPv4(127, 0, 0, 1)})
 			}
@@ -200,7 +200,7 @@ func TestSystemDarwinIPv6(t *testing.T) {
 	for _, stack := range kone.SupportedStacks() {
 		t.Run(stack+"/proxy-tcp-udp", func(t *testing.T) {
 			cfg := darwinIPv6Config(t, stack)
-			upstream, queries := darwinIPv6Resolver(t)
+			upstream, queries := darwinIPv6Resolver(t, "2001:db8::9")
 			cfg.DNS.Servers = []string{upstream}
 			socks, seen := ipv6SOCKSPeerOn(t, "::1")
 			ssTCP, tcpSeen := ssInteropPeer(t, "aes-128-gcm", "tcp", false)
@@ -223,7 +223,7 @@ func TestSystemDarwinIPv6(t *testing.T) {
 			for _, network := range []string{"tcp6", "udp6"} {
 				darwinIPv6Echo(t, network, net.JoinHostPort(literalAddress, "443"))
 			}
-			for _, expected := range []ipv6SOCKSSeen{{"tcp", "socks6.darwin.test"}, {"udp", "socks6.darwin.test"}, {"tcp", literalAddress}, {"udp", literalAddress}} {
+			for _, expected := range []ipv6SOCKSSeen{{"tcp", "2001:db8::9"}, {"udp", "2001:db8::9"}, {"tcp", literalAddress}, {"udp", literalAddress}} {
 				select {
 				case actual := <-seen:
 					require.Equal(t, expected, actual)
@@ -234,10 +234,10 @@ func TestSystemDarwinIPv6(t *testing.T) {
 			for _, observed := range []<-chan []byte{tcpSeen, udpSeen} {
 				select {
 				case plain := <-observed:
-					require.Equal(t, byte(3), plain[0])
-					require.Equal(t, "ss6.darwin.test", string(plain[2:2+int(plain[1])]))
+					require.Equal(t, byte(4), plain[0])
+					require.Equal(t, "2001:db8::9", net.IP(plain[1:17]).String())
 				case <-time.After(time.Second):
-					t.Fatal("SS peer did not observe original IPv6 business domain")
+					t.Fatal("SS peer did not observe verified IPv6 business address")
 				}
 			}
 			client := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 5 * time.Second}
@@ -247,7 +247,7 @@ func TestSystemDarwinIPv6(t *testing.T) {
 			response.Body.Close()
 			require.NoError(t, err)
 			require.Equal(t, "darwin", string(body))
-			require.Zero(t, queries.Load(), "proxy Fake-AAAA targets must use remote DNS")
+			require.Equal(t, int32(3), queries.Load(), "each proxy target uses verified DNS evidence")
 			require.True(t, one.DNSStatus().IPv6)
 			require.GreaterOrEqual(t, len(one.TrafficSnapshot(kone.TrafficQuery{}).Records), 7)
 			stop()
@@ -255,13 +255,13 @@ func TestSystemDarwinIPv6(t *testing.T) {
 		})
 		t.Run(stack+"/direct-tcp-udp", func(t *testing.T) {
 			cfg := darwinIPv6Config(t, stack)
-			defaultResolver, defaultQueries := darwinIPv6Resolver(t)
-			privateResolver, privateQueries := darwinIPv6Resolver(t)
+			defaultResolver, defaultQueries := darwinIPv6Resolver(t, "::1")
+			privateResolver, privateQueries := darwinIPv6Resolver(t, "::1")
 			cfg.DNS.Servers = []string{defaultResolver}
 			cfg.DNS.Rules = []kone.DNSRouteConfig{{Suffix: "internal.test", Servers: []string{privateResolver}, Interface: "lo0"}}
 			socks, _ := ipv6SOCKSPeerOn(t, "::1")
 			cfg.Outbounds = []kone.OutboundConfig{{Name: "proxy", URL: socks}}
-			cfg.Rule = []kone.RuleConfig{{Schema: "FINAL", Outbound: "proxy"}}
+			cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "direct.internal.test", Protocol: "tcp", Outbound: "proxy"}, {Schema: "DOMAIN", Pattern: "direct.internal.test", Protocol: "udp", Outbound: "proxy"}, {Schema: "FINAL", Outbound: "proxy"}}
 			listener, err := net.Listen("tcp6", "[::1]:0")
 			require.NoError(t, err)
 			packet, err := net.ListenPacket("udp6", listener.Addr().String())

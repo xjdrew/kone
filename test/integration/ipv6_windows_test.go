@@ -173,7 +173,11 @@ func testWindowsIPv6Traffic(t *testing.T, stack string) {
 		actualQueries.Add(1)
 		response := new(dns.Msg)
 		response.SetReply(request)
-		response.Answer = []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Name: request.Question[0].Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60}, AAAA: net.IPv6loopback}}
+		address := net.ParseIP("2001:db8::9")
+		if request.Question[0].Name == "direct6.example." {
+			address = net.IPv6loopback
+		}
+		response.Answer = []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Name: request.Question[0].Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60}, AAAA: address}}
 		w.WriteMsg(response)
 	}), NotifyStartedFunc: func() { close(ready) }}
 	go func() { defer close(resolverDone); resolver.ActivateAndServe() }()
@@ -181,7 +185,7 @@ func testWindowsIPv6Traffic(t *testing.T, stack string) {
 	<-ready
 	cfg.DNS.Servers = []string{upstream.LocalAddr().String()}
 	cfg.Outbounds = []kone.OutboundConfig{{Name: "socks", URL: socks}, {Name: "ss-tcp", URL: "ss://" + url.UserPassword("aes-128-gcm", "interop-password").String() + "@" + ssTCP}, {Name: "ss-udp", URL: "ss://" + url.UserPassword("chacha20-ietf-poly1305", "interop-password").String() + "@" + ssUDP}, {Name: "http", URL: proxy.URL}}
-	cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "socks6.example", Outbound: "socks"}, {Schema: "DOMAIN", Pattern: "ss6.example", Protocol: "tcp", Outbound: "ss-tcp"}, {Schema: "DOMAIN", Pattern: "ss6.example", Protocol: "udp", Outbound: "ss-udp"}, {Schema: "IP-CIDR6", Pattern: "fd7a:205::/120", Outbound: "socks"}, {Schema: "FINAL", Outbound: "http"}}
+	cfg.Rule = []kone.RuleConfig{{Schema: "DOMAIN", Pattern: "direct6.example", Protocol: "tcp", Outbound: "http"}, {Schema: "DOMAIN", Pattern: "direct6.example", Protocol: "udp", Outbound: "http"}, {Schema: "DOMAIN", Pattern: "socks6.example", Outbound: "socks"}, {Schema: "DOMAIN", Pattern: "ss6.example", Protocol: "tcp", Outbound: "ss-tcp"}, {Schema: "DOMAIN", Pattern: "ss6.example", Protocol: "udp", Outbound: "ss-udp"}, {Schema: "IP-CIDR6", Pattern: "fd7a:205::/120", Outbound: "socks"}, {Schema: "FINAL", Outbound: "http"}}
 	one, stop, done := windowsIPv6Start(t, cfg)
 	select {
 	case <-one.Ready():
@@ -231,22 +235,22 @@ func testWindowsIPv6Traffic(t *testing.T, stack string) {
 		require.NoError(t, err)
 		require.Equal(t, payload, response)
 	}
-	for _, expected := range []ipv6SOCKSSeen{{"tcp", "socks6.example"}, {"udp", "socks6.example"}, {"tcp", "fd7a:205::9"}, {"udp", "fd7a:205::9"}} {
+	for _, expected := range []ipv6SOCKSSeen{{"tcp", "2001:db8::9"}, {"udp", "2001:db8::9"}, {"tcp", "fd7a:205::9"}, {"udp", "fd7a:205::9"}} {
 		select {
 		case seen := <-socksSeen:
 			require.Equal(t, expected, seen)
 		case <-time.After(time.Second):
-			t.Fatal("SOCKS peer did not observe the remote business domain")
+			t.Fatal("SOCKS peer did not observe the verified business address")
 		}
 	}
 	for _, observed := range []<-chan []byte{ssTCPSeen, ssUDPSeen} {
 		select {
 		case plain := <-observed:
-			require.Equal(t, byte(3), plain[0])
-			require.Equal(t, "ss6.example", string(plain[2:2+int(plain[1])]))
-			require.Equal(t, uint16(443), binary.BigEndian.Uint16(plain[2+int(plain[1]):]))
+			require.Equal(t, byte(4), plain[0])
+			require.Equal(t, "2001:db8::9", net.IP(plain[1:17]).String())
+			require.Equal(t, uint16(443), binary.BigEndian.Uint16(plain[17:19]))
 		case <-time.After(time.Second):
-			t.Fatal("SS peer did not decrypt the remote business domain")
+			t.Fatal("SS peer did not decrypt the verified business address")
 		}
 	}
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 5 * time.Second}
@@ -256,7 +260,7 @@ func testWindowsIPv6Traffic(t *testing.T, stack string) {
 	response.Body.Close()
 	require.NoError(t, err)
 	require.Equal(t, "wintun6", string(payload))
-	require.Zero(t, actualQueries.Load(), "proxied Fake-AAAA names must not be resolved by the local upstream")
+	require.Equal(t, int32(3), actualQueries.Load(), "each proxy target is bound to locally verified DNS evidence")
 	listener, err := net.Listen("tcp6", "[::1]:0")
 	require.NoError(t, err)
 	packet, err := net.ListenPacket("udp6", listener.Addr().String())
@@ -299,7 +303,7 @@ func testWindowsIPv6Traffic(t *testing.T, stack string) {
 		require.NoError(t, err)
 		require.Equal(t, "direct IPv6 echo", string(payload))
 	}
-	require.Equal(t, int32(1), actualQueries.Load(), "direct Fake-AAAA resolves once through the original IPv6 loopback upstream")
+	require.Equal(t, int32(4), actualQueries.Load(), "the direct flow resolves once through the original IPv6 loopback upstream")
 	require.True(t, one.DNSStatus().IPv6)
 	records := one.TrafficSnapshot(kone.TrafficQuery{}).Records
 	require.GreaterOrEqual(t, len(records), 9)
@@ -318,7 +322,11 @@ func testWindowsIPv6Traffic(t *testing.T, stack string) {
 		} else {
 			require.NotEmpty(t, record.Domain)
 			require.True(t, strings.HasPrefix(record.FakeIP, "fd7a:204:"))
-			require.Empty(t, record.RealDestination, "a remote resolver does not expose the real business IP")
+			port := "443"
+			if record.Domain == "http6.example" {
+				port = "80"
+			}
+			require.Equal(t, net.JoinHostPort("2001:db8::9", port), record.RealDestination)
 		}
 	}
 	stop()
