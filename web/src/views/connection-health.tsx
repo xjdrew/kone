@@ -168,9 +168,6 @@ export function ConnectionHealth() {
             void configure({ "auto-enabled": value }).finally(() => setAutoDesired(undefined));
           }}
         />
-        <span className={styles.runtime}>
-          {t(running ? "health.monitoringShort" : "common.paused")}
-        </span>
         <details>
           <summary>{t("health.options")}</summary>
           <div className={styles.candidates}>

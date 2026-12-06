@@ -82,7 +82,6 @@ export function PolicyView() {
       <header className="viewHeader">
         <div>
           <h1>{t("policy.title")}</h1>
-          <p>{t("policy.subtitle")}</p>
         </div>
         <div className="actions">
           <span className="pill">{t(`policy.${policy.data?.mode ?? "custom"}`)}</span>

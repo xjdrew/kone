@@ -167,6 +167,8 @@ func TestObservationFiltersRedactionAndConcurrentAccounting(t *testing.T) {
 	require.Equal(t, 20, snapshot.Total)
 	require.Equal(t, uint64(4000), snapshot.Totals.Upload)
 	require.Equal(t, uint64(6000), snapshot.Totals.Download)
+	require.Equal(t, []OutboundTraffic{{Name: "office", Upload: 4000, Download: 6000}}, snapshot.Outbounds)
+	require.Zero(t, snapshot.ProxyActive)
 	require.Equal(t, uint64(2000), snapshot.Totals.UploadPackets)
 	require.Equal(t, uint64(2000), snapshot.Totals.DownloadPackets)
 	failure := observer.Begin(FlowRecord{Target: "failure.example", Protocol: "tcp"})

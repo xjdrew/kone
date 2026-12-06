@@ -2,11 +2,15 @@
 
 ## Features
 
+- Simplify Traffic overview with cumulative actual-outbound traffic and live proxy connections; consolidate global rates and active counts in the top bar and remove repeated page descriptions.
+
 - Unify Web operation feedback and notifications in Status with session history, and dock Diagnostics, Logs and Status below the workspace with an adjustable height.
 
 - Pin a verified temporary outbound with its exact target and TCP ports, and range-select rules or outbounds for bulk edits.
 
 ## Bugfixes
+
+- Read top-bar traffic counters from the capture helper when using privilege separation.
 
 - Keep unresolved health incidents visible after a paused rule save or recovery of an unrelated business port.
 

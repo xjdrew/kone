@@ -88,10 +88,6 @@
 .heading h2 {
   margin-inline-end: auto;
 }
-.runtime {
-  color: var(--muted);
-  font-size: var(--font-small);
-}
 .heading > details {
   position: relative;
 }

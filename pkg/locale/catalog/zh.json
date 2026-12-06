@@ -941,6 +941,19 @@
     "status.action.saveResolvers": "保存解析设置",
     "status.action.saveCapture": "保存接管设置",
     "status.action.saveLogging": "保存日志设置",
-    "status.action.saveSmart": "保存 Smart 设置"
+    "status.action.saveSmart": "保存 Smart 设置",
+    "traffic.cumulative": "本次启用累计流量",
+    "traffic.sinceEnabled": "自 {{time}} 启用以来的业务载荷",
+    "traffic.otherOutbounds": "其他／未归类",
+    "traffic.outboundsUnavailable": "出口明细不可用",
+    "traffic.liveConnections": "代理活跃连接",
+    "traffic.viewAllConnections": "查看全部连接",
+    "traffic.sourceProcess": "来源／进程",
+    "traffic.transferred": "累计上传／下载",
+    "traffic.livePaused": "代理已暂停，当前没有活跃连接。",
+    "traffic.noLiveProxy": "暂无通过代理的活跃连接。",
+    "traffic.liveTruncated": "部分连接明细不可用，活跃数量仍包含全部代理连接。",
+    "traffic.active-proxy": "代理活跃连接",
+    "traffic.liveDetailsUnavailable": "仍有代理活跃连接，但连接明细不可用。"
   }
 }

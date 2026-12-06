@@ -56,6 +56,13 @@ func TestCoreCaptureSnapshotsRemainConsistentThroughHTTPAndClear(t *testing.T) {
 	flow.Decision(kone.RoutingDecision{RuleID: "fixture", Outbound: "direct"}, "direct", "192.0.2.1:443", true)
 	flow.AddUpload(128, 0)
 	flow.AddDownload(64, 0)
+	stateResponse := request(t, c, token, "GET", "/api/v1/state", nil)
+	var runtime struct {
+		Totals kone.TrafficTotals `json:"totals"`
+	}
+	require.NoError(t, json.Unmarshal(stateResponse.Body.Bytes(), &runtime))
+	require.Equal(t, uint64(1), runtime.Totals.Active, "status must read the helper's actual counters")
+	require.Equal(t, uint64(128), runtime.Totals.Upload)
 	flow.Finish(nil, false)
 	response := request(t, c, token, "GET", "/api/v1/traffic?metric=cumulative", nil)
 	require.Equal(t, 200, response.Code, response.Body.String())
@@ -80,4 +87,10 @@ func TestCoreCaptureSnapshotsRemainConsistentThroughHTTPAndClear(t *testing.T) {
 	require.Equal(t, value.Traffic.Totals.Upload, cleared.Totals.Upload, "clearing detail does not reset independently accumulated payload")
 	require.Equal(t, value.Traffic.Totals.Download, cleared.Totals.Download)
 	require.Equal(t, value.Traffic.Totals.Started, cleared.Totals.Started)
+	require.Equal(t, []kone.OutboundTraffic{{Name: "direct", Upload: 128, Download: 64}}, cleared.Outbounds)
+	c.dataSource = unavailableCaptureData{}
+	stateResponse = request(t, c, token, "GET", "/api/v1/state", nil)
+	var unavailable map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(stateResponse.Body.Bytes(), &unavailable))
+	require.NotContains(t, unavailable, "totals", "unavailable helper counters must not be reported as zeros")
 }

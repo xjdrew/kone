@@ -171,6 +171,7 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		state := c.State()
 		c.mu.Lock()
 		observer := c.observer
+		source := c.dataSource
 		c.mu.Unlock()
 		value := map[string]any{"state": state.State, "control_state": state.ControlState, "data_state": state.DataState, "host": state.Host, "role": session.Role, "remote_session": session.Remote, "local_access": session.Local, "password_configured": c.passwordConfigured(), "capabilities": state.Capabilities, "version": state.Version, "saved_version": state.SavedVersion, "running_version": state.RunningVersion, "confirmed_version": state.ConfirmedVersion, "last_error": state.LastError, "config_error": state.ConfigError, "scope": state.Scope, "time": state.Time, "session_id": session.ID, "csrf_token": session.csrf, "capture_locked": state.CaptureLocked}
 		if session.Local {
@@ -178,10 +179,18 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		}
 		if observer != nil {
 			totals := observer.Totals()
+			available := true
+			if source != nil {
+				traffic, _, err := source.TrafficData(kone.TrafficQuery{Limit: 1}, kone.SankeyOptions{Metric: "none"})
+				available = err == nil
+				totals = traffic.Totals
+			}
 			if state.DataState != "running" {
 				totals.UploadRate, totals.DownloadRate = 0, 0
 			}
-			value["totals"] = totals
+			if available {
+				value["totals"] = totals
+			}
 		}
 		writeJSON(w, 200, value)
 	case path == "readiness" && r.Method == http.MethodGet:
@@ -339,6 +348,7 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 				return
 			}
 			traffic.Records = jsonArray(traffic.Records)
+			traffic.Outbounds = jsonArray(traffic.Outbounds)
 			sankey.Nodes = jsonArray(sankey.Nodes)
 			sankey.Links = jsonArray(sankey.Links)
 			sankey.Paths = jsonArray(sankey.Paths)
@@ -352,12 +362,13 @@ func (c *Controller) route(w http.ResponseWriter, r *http.Request, path string, 
 		source := c.dataSource
 		c.mu.Unlock()
 		if source != nil {
-			traffic, _, err := source.TrafficData(trafficQuery(r), kone.SankeyOptions{Window: time.Second, Metric: "total", Limit: 24})
+			traffic, _, err := source.TrafficData(trafficQuery(r), kone.SankeyOptions{Metric: "none"})
 			if err != nil {
 				apiError(w, 503, "data_unavailable", "Capture statistics are unavailable")
 				return
 			}
 			traffic.Records = jsonArray(traffic.Records)
+			traffic.Outbounds = jsonArray(traffic.Outbounds)
 			writeJSON(w, 200, traffic)
 			return
 		}

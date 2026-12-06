@@ -218,6 +218,9 @@ export interface Totals {
   download_rate: number;
 }
 export interface Traffic {
+  started_at?: string;
+  outbounds?: { name: string; upload: number; download: number; other?: boolean }[];
+  proxy_active?: number;
   frozen: boolean;
   session_id: string;
   timestamp: string;

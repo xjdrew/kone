@@ -14,7 +14,7 @@ import { canEnable } from "./readiness";
 import { Tools } from "./views/tools";
 import { RuleComposer } from "./views/policy";
 import { changeLanguage, languages } from "./i18n";
-import { formatBytes } from "./domain";
+import { formatBytes, formatNumber } from "./domain";
 import type { Readiness } from "./model";
 
 export function Shell() {
@@ -48,9 +48,6 @@ export function Shell() {
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const running = state.data_state === "running" || state.state === "running";
-  const policyMode =
-    context.document?.config.policy?.mode ||
-    (context.document?.config.rules.at(-1)?.outbound === "direct" ? "direct-first" : "custom");
   async function checkReadiness() {
     setBusy(true);
     setError(null);
@@ -267,11 +264,30 @@ export function Shell() {
               <path d="M4 7h16M4 17h16M8 4v6m8 4v6" />
             </svg>
           </Link>
+          {running && state.running_version !== state.saved_version && (
+            <Button
+              tone="quiet"
+              disabled={!admin || operation?.status === "running"}
+              onClick={() => {
+                void api.apply().then(context.track).catch(setError);
+              }}
+            >
+              {t("common.applySaved")}
+            </Button>
+          )}
           {running && (
             <span className="rates mono" aria-label={t("traffic.rates")}>
-              ↑ {formatBytes(connectionError ? undefined : state.totals?.upload_rate, true)}{" "}
+              <span>
+                ↑ {formatBytes(connectionError ? undefined : state.totals?.upload_rate, true)}
+              </span>
               <span>
                 ↓ {formatBytes(connectionError ? undefined : state.totals?.download_rate, true)}
+              </span>
+              <span className="activeCount">
+                {t("traffic.active")}{" "}
+                {connectionError || state.totals?.active === undefined
+                  ? "—"
+                  : formatNumber(state.totals.active)}
               </span>
             </span>
           )}
@@ -289,26 +305,6 @@ export function Shell() {
           </Button>
         </div>
       </header>
-      <div className="runtimeStrip">
-        <Link to="/policy" search={{ view: "rules" }}>
-          {t(`policy.${policyMode}`)}
-        </Link>
-        <span className="version mono">
-          v{state.running_version || "—"} / v{state.saved_version}
-        </span>
-        {running && state.running_version !== state.saved_version && (
-          <Button
-            tone="quiet"
-            disabled={!admin || operation?.status === "running"}
-            onClick={() => {
-              void api.apply().then(context.track).catch(setError);
-            }}
-          >
-            {t("common.applySaved")}
-          </Button>
-        )}
-        <span className="scopeLabel">{t("common.scope")}</span>
-      </div>
       {!!connectionError && (
         <ErrorNotice
           error={connectionError}

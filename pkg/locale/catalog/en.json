@@ -941,6 +941,19 @@
     "status.action.saveResolvers": "Save resolver settings",
     "status.action.saveCapture": "Save capture settings",
     "status.action.saveLogging": "Save logging settings",
-    "status.action.saveSmart": "Save Smart settings"
+    "status.action.saveSmart": "Save Smart settings",
+    "traffic.cumulative": "Traffic since enabled",
+    "traffic.sinceEnabled": "Business payload since {{time}}",
+    "traffic.otherOutbounds": "Other / unclassified",
+    "traffic.outboundsUnavailable": "Outbound breakdown unavailable",
+    "traffic.liveConnections": "Live connections",
+    "traffic.viewAllConnections": "View all connections",
+    "traffic.sourceProcess": "Source / process",
+    "traffic.transferred": "Transferred ↑ / ↓",
+    "traffic.livePaused": "No live connections while the proxy is paused.",
+    "traffic.noLiveProxy": "No active proxy connections.",
+    "traffic.liveTruncated": "Some connection details are unavailable. The active count includes all proxy connections.",
+    "traffic.active-proxy": "Active proxy connections",
+    "traffic.liveDetailsUnavailable": "Active proxy connections exist, but their details are unavailable."
   }
 }

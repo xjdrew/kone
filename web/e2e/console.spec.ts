@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { fixture } from "./fixture";
-import { trafficFixture } from "../test/factories";
+import { trafficFixture, flowFixture } from "../test/factories";
 
 test("@compat script errors retain navigation and print diagnostic context without response values", async ({
   page,
@@ -12,11 +12,11 @@ test("@compat script errors retain navigation and print diagnostic context witho
     if (message.type() !== "error") return;
     reports.push(message.text());
   });
-  await page.route("**/api/v1/traffic?**", (route) => {
+  await page.route("**/api/v1/flows?**", (route) => {
     const response = trafficFixture();
     return route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ ...response, traffic: { ...response.traffic, totals: null } }),
+      body: JSON.stringify({ ...response.traffic, totals: null }),
     });
   });
   await page.goto("/#/traffic?view=overview&target=private.example");
@@ -29,7 +29,7 @@ test("@compat script errors retain navigation and print diagnostic context witho
   expect(
     report.responses.some(
       (response: { path: string; shape: Record<string, string> }) =>
-        response.path === "/traffic" && response.shape["traffic.totals"] === "null",
+        response.path === "/flows" && response.shape["totals"] === "null",
     ),
   ).toBe(true);
   for (const secret of ["private-password", "fixture-csrf", "private.example"])
@@ -48,7 +48,7 @@ test("@compat Traffic recovers from startup unavailability and null empty collec
   data.state.data_state = "starting";
   let available = false;
   let populated = false;
-  await page.route("**/api/v1/traffic?**", (route) => {
+  await page.route("**/api/v1/flows?**", (route) => {
     if (!available)
       return route.fulfill({
         status: 503,
@@ -59,12 +59,7 @@ test("@compat Traffic recovers from startup unavailability and null empty collec
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify(
-        populated
-          ? response
-          : {
-              traffic: { ...response.traffic, records: null, total: 0 },
-              sankey: { ...response.sankey, nodes: null, links: null, paths: null, total: 0 },
-            },
+        populated ? response.traffic : { ...response.traffic, records: null, total: 0 },
       ),
     });
   });
@@ -72,7 +67,9 @@ test("@compat Traffic recovers from startup unavailability and null empty collec
   await expect.poll(() => data.requests.some((request) => request.path === "/state")).toBe(true);
   await expect(page.locator(".errorToast")).toBeVisible();
   available = true;
-  await expect(page.locator("main")).toContainText("Paths appear when traffic enters KONE.");
+  await expect(page.locator("main")).toContainText(
+    "No live connections while the proxy is paused.",
+  );
   await page.getByRole("link", { name: "Connections", exact: true }).click();
   await expect(page.locator("main")).toContainText("No matching records. Adjust your filters.");
   populated = true;
@@ -244,9 +241,9 @@ test("traffic evidence creates one precise TCP rule and scoped undo restores it"
   await page.keyboard.press("Escape");
   await expect.poll(() => data.document.config.rules.length).toBe(2);
   await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("button", { name: /www.google.com:.*B\/s/ }).click();
-  await expect(page).toHaveURL(/anchor=anchor-1/);
-  await expect(page).toHaveURL(/path_ids=path-1/);
+  await page.getByRole("button", { name: "View all connections", exact: true }).click();
+  await expect(page.getByLabel("Status", { exact: true })).toHaveValue("active-proxy");
+  await expect(page).toHaveURL(/view=connections/);
 });
 test("DNS context stays unscoped and Telegram comparison disables TLS", async ({ page }) => {
   const data = await fixture(page);
@@ -339,13 +336,13 @@ test("@compat compact navigation, inline outbound editing and en/zh changes work
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("snapshot drilling and settings navigation retain evidence; edits survive conflicts", async ({
+test("live connection navigation and settings retain context; edits survive conflicts", async ({
   page,
 }) => {
   const data = await fixture(page);
   await page.goto("/#/traffic");
-  await page.getByRole("button", { name: /www.google.com:.*B\/s/ }).click();
-  await expect(page).toHaveURL(/window_start=/);
+  await page.getByRole("button", { name: "View all connections", exact: true }).click();
+  await expect(page).toHaveURL(/view=connections/);
   const evidenceURL = page.url();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: /Back to workspace/ }).click();
@@ -1219,4 +1216,99 @@ test("@compat Status tracks multiple tasks while closed and resumes task trackin
   await expect(panel.getByText("Check proxy readiness", { exact: true })).toHaveCount(2);
   await panel.getByText("View details", { exact: true }).first().click();
   await expect(panel).toContainText("Fixture preflight failed");
+});
+
+test("@compat overview uses cumulative outbound totals and only lists actual active proxy connections", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  data.state.state = data.state.data_state = "running";
+  data.state.totals = { ...trafficFixture().traffic.totals, active: 7 };
+  const traffic = trafficFixture().traffic;
+  traffic.proxy_active = 2;
+  traffic.outbounds = [
+    { name: "direct", upload: 1024, download: 2048 },
+    { name: "Local HTTP", upload: 20480, download: 1048576 },
+  ];
+  traffic.totals.upload = 21504;
+  traffic.totals.download = 1050624;
+  traffic.records = [
+    flowFixture({
+      target: "active.example:443",
+      domain: "active.example",
+      process_name: "Browser",
+      upload: 1,
+      download: 2,
+    }),
+    flowFixture({ id: "direct", target: "direct.example:443", effective_outbound: "direct" }),
+    flowFixture({ id: "closed", target: "closed.example:443", status: "closed" }),
+    flowFixture({ id: "connecting", target: "connecting.example:443", status: "connecting" }),
+  ];
+  traffic.total = 2;
+  let requested = false;
+  await page.route("**/api/v1/flows?**", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    requested ||= query.get("status") === "active-proxy" && query.get("limit") === "20";
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(traffic) });
+  });
+  await page.goto("/#/traffic?view=overview");
+  const summary = page.getByLabel("Traffic since enabled", { exact: true });
+  await expect(summary).toContainText("Direct");
+  await expect(summary).toContainText("20 KB");
+  await expect(summary).toContainText("1 MB");
+  await expect(summary).not.toContainText("B/s");
+  const live = page.getByRole("region", { name: "Live connections", exact: true });
+  await expect(live.getByRole("heading")).toHaveText("Live connections 2");
+  await expect(live.getByRole("button", { name: "active.example:443", exact: true })).toBeVisible();
+  await expect(live).toContainText("Browser");
+  for (const name of ["direct.example", "closed.example", "connecting.example"])
+    await expect(live).not.toContainText(name);
+  await expect(page.locator(".topbar")).toContainText("Active 7");
+  await expect(page.locator(".runtimeStrip")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Traffic paths", exact: true })).toHaveCount(0);
+  await expect(page.locator("main svg[aria-label] ")).toHaveCount(0);
+  expect(requested).toBe(true);
+  await live.getByRole("button", { name: "active.example:443", exact: true }).click();
+  await expect(page.locator(".inspector")).toContainText("active.example");
+  await expect(page.getByRole("button", { name: "Resume updates", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(summary).toContainText("20 KB");
+  await page.setViewportSize({ width: 320, height: 760 });
+  await expect(live.getByRole("button", { name: "active.example:443", exact: true })).toBeVisible();
+  await expect(page.locator(".topbar .activeCount")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  data.state.state = data.state.data_state = "paused";
+  traffic.frozen = true;
+  await expect(live).toContainText("No live connections while the proxy is paused.");
+  await expect(summary).toContainText("20 KB");
+  await expect(page.getByRole("button", { name: "Freeze view", exact: true })).toHaveCount(0);
+  data.state.state = data.state.data_state = "running";
+  traffic.frozen = false;
+  traffic.session_id = "run-2";
+  traffic.records = [];
+  traffic.total = traffic.proxy_active = 0;
+  traffic.outbounds = [];
+  traffic.totals.upload = traffic.totals.download = traffic.totals.bytes = 0;
+  await expect(live).toContainText("No active proxy connections.");
+  await expect(summary).toContainText("KONE ↑ 0 B ↓ 0 B");
+  await expect(summary).not.toContainText("20 KB");
+});
+
+test("@compat unapplied configuration appears only as a conditional top-bar action", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  data.state.state = data.state.data_state = "running";
+  data.state.running_version = data.state.saved_version;
+  await page.goto("/#/outbounds");
+  const apply = page
+    .locator(".topbar")
+    .getByRole("button", { name: "Apply saved configuration", exact: true });
+  await expect(apply).toHaveCount(0);
+  data.state.saved_version++;
+  await expect(apply).toBeVisible();
+  await expect(page.locator(".runtimeStrip")).toHaveCount(0);
+  await expect(page.locator(".viewHeader p")).toHaveCount(0);
+  data.state.running_version = data.state.saved_version;
+  await expect(apply).toHaveCount(0);
 });

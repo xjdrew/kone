@@ -33,7 +33,11 @@ func matchesTraffic(record *FlowRecord, query TrafficQuery) bool {
 	if query.Protocol != "" && !strings.EqualFold(query.Protocol, record.Protocol) {
 		return false
 	}
-	if query.Status != "" && query.Status != record.Status {
+	if query.Status == "active-proxy" {
+		if record.Status != "active" || record.EffectiveOutbound == "" || record.EffectiveOutbound == BuiltinDirect || record.EffectiveOutbound == BuiltinReject {
+			return false
+		}
+	} else if query.Status != "" && query.Status != record.Status {
 		return false
 	}
 	if query.Outbound != "" && query.Outbound != record.EffectiveOutbound && query.Outbound != record.ExpectedOutbound && query.Outbound != record.AttemptedOutbound {
@@ -100,7 +104,7 @@ func (o *TrafficObserver) Snapshot(query TrafficQuery) TrafficSnapshot {
 func (o *TrafficObserver) Totals() TrafficTotals {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.emptySnapshot(o.now(), "").Totals
+	return o.totalsLocked(o.now())
 }
 
 func (o *TrafficObserver) snapshotLocked(query TrafficQuery, now time.Time) TrafficSnapshot {
@@ -160,14 +164,37 @@ func (o *TrafficObserver) snapshotLocked(query TrafficQuery, now time.Time) Traf
 	return result
 }
 
-func (o *TrafficObserver) emptySnapshot(now time.Time, anchor string) TrafficSnapshot {
+func (o *TrafficObserver) totalsLocked(now time.Time) TrafficTotals {
 	totals := o.totals
 	totals.Bytes = totals.Upload
 	addCounter(&totals.Bytes, totals.Download)
 	end := now.Truncate(time.Second)
 	counts := o.windowCounts(end.Add(-time.Second), end)
 	totals.UploadRate, totals.DownloadRate = float64(counts.Upload), float64(counts.Download)
-	return TrafficSnapshot{Frozen: !o.frozenAt.IsZero(), SessionID: o.session, StartedAt: o.started, Timestamp: now, Scope: TrafficScope, Totals: totals, Records: []FlowRecord{}, Anchor: anchor, Capacity: o.capacity, RetentionSeconds: int64(o.retention / time.Second), DroppedDetails: o.dropped, Recording: o.recording, Truncated: o.dropped > 0 || !o.recording || o.paths["other"] != nil}
+	return totals
+}
+
+func (o *TrafficObserver) emptySnapshot(now time.Time, anchor string) TrafficSnapshot {
+	outbounds := make([]OutboundTraffic, 0, len(o.outbounds)+1)
+	for _, entry := range o.outbounds {
+		outbounds = append(outbounds, *entry)
+	}
+	sort.Slice(outbounds, func(i, j int) bool {
+		if outbounds[i].Name == outbounds[j].Name {
+			return false
+		}
+		if outbounds[i].Name == BuiltinDirect {
+			return true
+		}
+		if outbounds[j].Name == BuiltinDirect {
+			return false
+		}
+		return outbounds[i].Name < outbounds[j].Name
+	})
+	if o.otherOutbound != nil {
+		outbounds = append(outbounds, *o.otherOutbound)
+	}
+	return TrafficSnapshot{Frozen: !o.frozenAt.IsZero(), SessionID: o.session, StartedAt: o.started, Timestamp: now, Scope: TrafficScope, Totals: o.totalsLocked(now), Outbounds: outbounds, ProxyActive: o.proxyActive, Records: []FlowRecord{}, Anchor: anchor, Capacity: o.capacity, RetentionSeconds: int64(o.retention / time.Second), DroppedDetails: o.dropped, Recording: o.recording, Truncated: o.dropped > 0 || !o.recording || o.paths["other"] != nil}
 }
 
 func (o *TrafficObserver) Get(id string) (FlowRecord, bool) {

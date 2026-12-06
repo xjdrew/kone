@@ -242,20 +242,6 @@ kbd {
   background: var(--selected);
   color: var(--accent);
 }
-.runtimeStrip {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 30px;
-  padding: 0 18px;
-  font-size: 11px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  flex: none;
-}
-.runtimeStrip a {
-  color: var(--text);
-}
 .rates {
   margin-inline-start: auto;
   display: flex;
@@ -599,19 +585,23 @@ kbd {
   }
   .topActions {
     gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-end;
   }
   .topActions > span {
     display: none;
   }
+  .topActions .rates {
+    display: flex;
+    gap: 0;
+  }
+  .rates > span:not(.activeCount) {
+    display: none;
+  }
   .topActions kbd {
     font-size: 10px;
-  }
-  .runtimeStrip {
-    padding: 0 12px;
-  }
-  .scopeLabel,
-  .privacyLabel {
-    display: none;
   }
   .viewHeader {
     padding: 14px 12px 8px;
@@ -733,9 +723,4 @@ select {
 }
 .errorToast {
   font-size: var(--font-body);
-}
-.pathFilters > summary {
-  padding: 6px 22px;
-  color: var(--muted);
-  border-bottom: 1px solid var(--line);
 }

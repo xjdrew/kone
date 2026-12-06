@@ -158,7 +158,19 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
         dropped: 0,
       });
     if (path === "/traffic") return respond(trafficFixture());
-    if (path === "/flows") return respond(trafficFixture().traffic);
+    if (path === "/flows") {
+      const traffic = trafficFixture().traffic;
+      const status = url.searchParams.get("status");
+      if (status === "active-proxy")
+        traffic.records = traffic.records.filter(
+          (flow) =>
+            flow.status === "active" &&
+            flow.effective_outbound &&
+            !["direct", "reject"].includes(flow.effective_outbound),
+        );
+      traffic.total = traffic.records.length;
+      return respond(traffic);
+    }
     if (path.startsWith("/flows/"))
       return respond(trafficFixture().traffic.records.find((flow) => path.endsWith(flow.id)));
     if (path === "/rules/target") {

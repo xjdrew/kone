@@ -1,67 +1,106 @@
-.telemetry {
+.cumulative {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 28px;
-  padding: 10px 22px;
-  border-bottom: 1px solid var(--line);
-}
-.telemetry > div {
-  display: flex;
   align-items: baseline;
-  gap: 10px;
-}
-.telemetry span {
+  gap: 6px 18px;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--line);
   font-size: var(--font-small);
-  color: var(--muted);
 }
-.telemetry strong {
-  font: 500 var(--font-body) var(--mono);
-  letter-spacing: -0.5px;
+.cumulative > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
-
-.paths {
-  padding: 16px 22px;
-  border-top: 1px solid var(--line);
+.cumulative > span > .mono {
+  white-space: nowrap;
 }
-.paths summary {
-  cursor: pointer;
-  color: var(--muted);
-  margin-bottom: 12px;
+.cumulative strong {
+  font-weight: 600;
 }
 .group {
   background: var(--surface);
 }
-@media (max-width: 760px) {
-  .telemetry {
-    gap: 14px 22px;
-    padding: 14px 12px;
-  }
-  .telemetry strong {
-    font-size: var(--font-body);
-  }
-  .telemetry > div:last-child {
-    margin-inline-start: 0;
-  }
-  .paths {
-    padding: 12px;
-  }
+.liveHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--line);
 }
-.graphHeading {
-  padding: 14px 22px 4px;
-}
-.graphHeading h2 {
-  margin: 0;
+.liveHeading h2 {
   font-size: var(--font-body);
+  margin: 0;
+}
+.liveHeading h2 > span {
+  margin-inline-start: 6px;
+  font-weight: 400;
+}
+.liveTable {
+  overflow: auto;
+}
+.liveTable td {
+  overflow-wrap: anywhere;
+}
+.liveTable td:nth-child(2) small {
+  margin-inline-start: 8px;
+  font-size: var(--font-small);
+}
+.liveTable td:first-child button {
+  font-family: var(--mono);
+}
+.liveEmpty {
+  color: var(--muted);
+  margin: 0;
+  padding: 12px 22px;
 }
 @media (max-width: 760px) {
-  .graphHeading {
+  .cumulative,
+  .liveHeading {
     padding-inline: 12px;
   }
-}
-.graphEmpty {
-  padding: 18px 22px;
-  margin: 0;
-  color: var(--muted);
+  .liveEmpty {
+    padding-inline: 12px;
+  }
+  .liveTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .liveTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--line);
+    padding: 6px 0;
+  }
+  .liveTable tbody td {
+    min-width: 0;
+    height: auto;
+    border: 0;
+    padding: 3px 12px;
+  }
+  .liveTable tbody td:first-child {
+    grid-column: 1 / -1;
+  }
+  .liveTable td:last-child {
+    white-space: normal;
+  }
+  .liveTable td:nth-child(2) small {
+    display: block;
+    margin-inline-start: 0;
+  }
+  .liveTable td:first-child button {
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
 }
 
 .dnsQuery {

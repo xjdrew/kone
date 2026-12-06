@@ -116,7 +116,6 @@ export function OutboundsView() {
       <header className="viewHeader">
         <div>
           <h1>{t("outbounds.title")}</h1>
-          <p>{t("outbounds.subtitle")}</p>
         </div>
       </header>
       <div className="toolbar">
