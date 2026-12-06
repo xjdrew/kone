@@ -363,7 +363,7 @@ func (e *RemoteEngine) TrafficData(query kone.TrafficQuery, options kone.SankeyO
 	archive, closed := e.cachedArchive()
 	if closed {
 		archiveQuery := query
-		if archiveQuery.Status == "active-proxy" {
+		if archiveQuery.Status == "active-proxy" && options.Metric == "none" {
 			archiveQuery.Status = ""
 		}
 		if archive == nil || !simpleArchiveQuery(archiveQuery) || options.Window > time.Second || options.Metric != "" && options.Metric != "total" && options.Metric != "cumulative" && options.Metric != "none" {
