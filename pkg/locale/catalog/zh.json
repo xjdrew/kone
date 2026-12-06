@@ -72,6 +72,7 @@
     "common.resume": "恢复刷新",
     "common.empty": "当前视图暂无记录",
     "common.noMatches": "没有匹配记录，请调整筛选条件。",
+    "common.selectRow": "选择 {{name}}",
     "common.selectAll": "选择当前显示的全部记录",
     "common.selected": "已选 {{count}} 项",
     "common.undo": "撤销本次修改",

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -37,11 +38,12 @@ type HealthState struct {
 	Dropped     uint64           `json:"dropped"`
 }
 type HealthAction struct {
-	Action     string `json:"action"`
-	Domain     string `json:"domain"`
-	Scope      string `json:"scope"`
-	Generation uint64 `json:"generation"`
-	Version    uint64 `json:"version"`
+	Temporary  map[uint16]string `json:"temporary,omitempty"`
+	Action     string            `json:"action"`
+	Domain     string            `json:"domain"`
+	Scope      string            `json:"scope"`
+	Generation uint64            `json:"generation"`
+	Version    uint64            `json:"version"`
 }
 type healthEvent struct {
 	manual bool
@@ -552,7 +554,7 @@ func (h *connectionHealth) check(e healthEvent) {
 			ports = append(ports, r.Port)
 		}
 	}
-	if e.result.Protocol == "tcp" && e.result.Port != 0 && e.result.Port != 80 && e.result.Port != 443 {
+	if e.result.Protocol == "tcp" && e.result.Port != 0 && !slices.Contains(ports, e.result.Port) {
 		ports = append(ports, e.result.Port)
 	}
 	dnsStatus := "answered"
@@ -561,9 +563,9 @@ func (h *connectionHealth) check(e healthEvent) {
 	}
 	results := []HealthResult{{Protocol: "dns", Source: "probe", Status: dnsStatus, Stage: "dns", Time: time.Now()}}
 	proposed := map[uint16]healthChoice{}
-	anySuccess := false
+	webReachable := false
 	effectiveDNSOK := localDNSOK
-	allFailed := true
+	failedWebPorts := 0
 	businessOK := true
 	for _, r := range prior.Results {
 		if r.Source == "business" && r.Protocol != "tcp" && r.Protocol != "dns" && r.Status == "failed" {
@@ -579,19 +581,22 @@ func (h *connectionHealth) check(e healthEvent) {
 	for _, port := range ports {
 		decision := s.rule.DecideDNS(e.domain, message, "tcp", port)
 		if decision.Protected || decision.CaptureOnly || decision.Evidence == "dns_failed" || decision.Outbound == BuiltinReject {
-			allFailed = false
 			continue
 		}
 		current := decision.Outbound
 		r := h.probe(ctx, s, current, e.domain, port, message, e.manual)
 		results = append(results, r)
-		anySuccess = anySuccess || healthSuccess(r)
+		if port == 80 || port == 443 {
+			webReachable = webReachable || healthSuccess(r)
+			if r.Status == "failed" {
+				failedWebPorts++
+			}
+		}
 		// Native DNS is diagnostic evidence. A verified effective proxy path
 		// can remain usable when that separate lookup fails.
 		if healthSuccess(r) && current != BuiltinDirect {
 			effectiveDNSOK = true
 		}
-		allFailed = allFailed && r.Status == "failed"
 		isBusiness := e.result.Source == "business" && e.result.Port == port
 		for _, old := range prior.Results {
 			if old.Source == "business" && old.Port == port && old.Protocol == "tcp" && old.Status == "failed" {
@@ -645,7 +650,11 @@ func (h *connectionHealth) check(e healthEvent) {
 	if !effectiveDNSOK {
 		reason = "dns_failed"
 	}
-	if allFailed && len(results) >= 2 {
+	webStatus := "unknown"
+	if webReachable {
+		webStatus = "reachable"
+	} else if failedWebPorts == 2 {
+		webStatus = "failed"
 		reason = "web_unreachable"
 	}
 	if !businessOK {
@@ -654,7 +663,7 @@ func (h *connectionHealth) check(e healthEvent) {
 	if effectiveDNSOK && !localDNSOK {
 		results = append(results, HealthResult{Protocol: "dns", Source: "effective", Status: "answered", Stage: "proxy_dns", Time: now})
 	}
-	if err := h.ledger.Refresh(e.domain, e.scope, results); err != nil {
+	if err := h.ledger.Refresh(e.domain, e.scope, results, webStatus); err != nil {
 		h.storageError(err)
 		return
 	}
@@ -703,9 +712,12 @@ func (h *connectionHealth) check(e healthEvent) {
 			coversBusiness = coversBusiness && covered
 		}
 	}
+	_, proxy80 := proposed[80]
+	_, proxy443 := proposed[443]
+	coversWeb := webReachable || proxy80 || proxy443 || (!entry.WebUnreachable && entry.Reason != "web_unreachable")
 	mode, _ := PolicyMode(s.cfg)
-	auto := s.cfg.Policy.RuleVersion == 2 && mode != "custom" && s.cfg.Policy.Smart.AutoEnabled && repeated && h.errorText == "" && h.network != "" && len(proposed) > 0 && coversBusiness
-	stillApplied := len(h.choices[key]) > 0
+	auto := s.cfg.Policy.RuleVersion == 2 && mode != "custom" && s.cfg.Policy.Smart.AutoEnabled && repeated && h.errorText == "" && h.network != "" && len(proposed) > 0 && coversBusiness && coversWeb
+	stillApplied := len(h.choices[key]) > 0 && coversBusiness && coversWeb
 	for port, choice := range h.choices[key] {
 		p, valid := proposed[port]
 		stillApplied = stillApplied && valid && p.outbound == choice.outbound && now.Before(choice.expires)
@@ -723,7 +735,7 @@ func (h *connectionHealth) check(e healthEvent) {
 		}(), now); err != nil {
 			h.storageError(err)
 		}
-	} else if exists && entry.Status == "attention" && (anySuccess || effectiveDNSOK && entry.Reason == "dns_failed") && businessOK && reason == "" {
+	} else if exists && entry.Status == "attention" && (webReachable || effectiveDNSOK && !entry.WebUnreachable && entry.Reason != "web_unreachable") && businessOK && reason == "" {
 		if err := h.ledger.Resolve(e.domain, e.scope, generation, "retest", now); err != nil {
 			h.storageError(err)
 		}
@@ -788,8 +800,12 @@ func (one *One) HealthAction(a HealthAction) (HealthIncident, error) {
 		return entry, errors.New("health incident changed")
 	}
 	switch a.Action {
-	case "handled":
-		err := ledger.Resolve(a.Domain, a.Scope, a.Generation, "user", time.Now())
+	case "handled", "rule_applied":
+		reason := "user"
+		if a.Action == "rule_applied" {
+			reason = "manual"
+		}
+		err := ledger.Resolve(a.Domain, a.Scope, a.Generation, reason, time.Now())
 		if err == nil {
 			h.mu.Lock()
 			delete(h.latest, key)
@@ -821,8 +837,23 @@ func (one *One) HealthAction(a HealthAction) (HealthIncident, error) {
 		if !valid || e.generation != a.Generation || e.version != s.version || a.Version != s.configurationVersion() || !time.Now().Before(e.expires) || len(e.proposed) == 0 || h.network == "" {
 			return entry, errors.New("health evidence expired; recheck")
 		}
+		choices := e.proposed
+		// A UI pin is bound to exactly the temporary ports and exits the user saw.
+		if a.Action == "pin" && a.Temporary != nil {
+			active := map[uint16]string{}
+			choices = h.choices[key]
+			for port, choice := range choices {
+				if verified, ok := e.proposed[port]; !ok || verified.outbound != choice.outbound || verified.address != choice.address || choice.version != s.version || choice.network != h.network || !time.Now().Before(choice.expires) {
+					return entry, errors.New("temporary selection changed; recheck")
+				}
+				active[port] = choice.outbound
+			}
+			if len(active) == 0 || !maps.Equal(active, a.Temporary) {
+				return entry, errors.New("temporary selection changed; recheck")
+			}
+		}
 		entry.Suggestions = map[uint16]string{}
-		for port, choice := range e.proposed {
+		for port, choice := range choices {
 			decision := s.rule.DecideDNS(a.Domain, choice.message, "tcp", port)
 			if decision.DecisionSource != "base-final" || decision.Protected {
 				return entry, errors.New("manual rules take priority")
@@ -899,7 +930,7 @@ func (h *connectionHealth) acceptBusinessSuccess(e healthEvent) {
 	h.ledger.mu.Lock()
 	entry, exists := h.ledger.entries[healthKey(e.domain, e.scope)]
 	h.ledger.mu.Unlock()
-	if !exists || entry.Status != "attention" || entry.Reason != "dns_failed" || e.result.Time.Before(entry.Last) {
+	if !exists || entry.Status != "attention" || entry.WebUnreachable || entry.Reason != "dns_failed" || e.result.Time.Before(entry.Last) {
 		return
 	}
 	for _, result := range entry.Results {
@@ -907,7 +938,7 @@ func (h *connectionHealth) acceptBusinessSuccess(e healthEvent) {
 			return
 		}
 	}
-	if err := h.ledger.Refresh(e.domain, e.scope, []HealthResult{e.result}); err != nil {
+	if err := h.ledger.Refresh(e.domain, e.scope, []HealthResult{e.result}, "unknown"); err != nil {
 		h.storageError(err)
 		return
 	}

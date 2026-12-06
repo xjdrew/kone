@@ -84,7 +84,7 @@ func (c *Controller) mirrorConnectionHealth(ctx context.Context) {
 			}
 			for i, entry := range state.Entries {
 				if old, exists := acknowledged[entry.Domain+"\x00"+entry.Scope]; exists && old.Generation == entry.Generation && entry.Status == "attention" {
-					if _, err := owner.HealthAction(kone.HealthAction{Action: "handled", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation}); err == nil {
+					if _, err := owner.HealthAction(kone.HealthAction{Action: "rule_applied", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation}); err == nil {
 						state.Entries[i] = old
 					}
 				}
@@ -94,8 +94,12 @@ func (c *Controller) mirrorConnectionHealth(ctx context.Context) {
 	}
 }
 func (c *Controller) connectionHealthRoute(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		c.actions.Lock()
+		defer c.actions.Unlock()
+	}
 	c.mu.Lock()
-	engine, running, current := c.engine, c.state == "running", cloneDocument(c.doc)
+	engine, running, current, runningVersion := c.engine, c.state == "running", cloneDocument(c.doc), c.runningVersion
 	c.mu.Unlock()
 	owner, ok := engine.(connectionHealthOwner)
 	if r.Method == http.MethodGet {
@@ -139,11 +143,13 @@ func (c *Controller) connectionHealthRoute(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, 200, state)
 		return
 	}
-	c.actions.Lock()
-	defer c.actions.Unlock()
 	var action kone.HealthAction
 	if err := readJSON(w, r, &action); err != nil {
 		apiError(w, 400, "request", err.Error())
+		return
+	}
+	if action.Action == "rule_applied" && (!running || action.Version != current.Version || action.Version != runningVersion) {
+		apiError(w, 409, "health_stale", "The selected rule version is not running")
 		return
 	}
 	if !ok || !running {
@@ -212,8 +218,8 @@ func (c *Controller) connectionHealthRoute(w http.ResponseWriter, r *http.Reques
 		apiError(w, 409, "version_conflict", err.Error())
 		return
 	}
-	if saved["apply_error"] == nil || saved["apply_error"] == "" {
-		_, _ = owner.HealthAction(kone.HealthAction{Action: "handled", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation})
+	if saved["applied"] == true && (saved["apply_error"] == nil || saved["apply_error"] == "") {
+		_, _ = owner.HealthAction(kone.HealthAction{Action: "rule_applied", Domain: entry.Domain, Scope: entry.Scope, Generation: entry.Generation})
 	}
 	writeJSON(w, 200, saved)
 }
@@ -222,10 +228,20 @@ func healthRuleSave(current Document, entry kone.HealthIncident) (SaveRequest, e
 	if len(entry.Suggestions) == 0 {
 		return SaveRequest{}, errors.New("no verified scope to pin")
 	}
+	schema, pattern := "DOMAIN", entry.Domain
+	if ip, err := netip.ParseAddr(entry.Domain); err == nil {
+		if ip.Is4() {
+			schema = "IP-CIDR"
+			pattern = ip.String() + "/32"
+		} else {
+			schema = "IP-CIDR6"
+			pattern = ip.String() + "/128"
+		}
+	}
 	for port, outbound := range entry.Suggestions {
 		exists := false
 		for _, rule := range cfg.Rule {
-			if rule.Schema == "DOMAIN" && rule.Pattern == entry.Domain && rule.Protocol == "tcp" && len(rule.Ports) == 1 && rule.Ports[0] == port {
+			if rule.Schema == schema && rule.Pattern == pattern && rule.ExpiresAt == "" && rule.Protocol == "tcp" && len(rule.Ports) == 1 && rule.Ports[0] == port {
 				if rule.Outbound != outbound {
 					return SaveRequest{}, errHealthRuleConflict
 				}
@@ -234,16 +250,6 @@ func healthRuleSave(current Document, entry kone.HealthIncident) (SaveRequest, e
 		}
 		if exists {
 			continue
-		}
-		schema, pattern := "DOMAIN", entry.Domain
-		if ip, err := netip.ParseAddr(entry.Domain); err == nil {
-			if ip.Is4() {
-				schema = "IP-CIDR"
-				pattern = ip.String() + "/32"
-			} else {
-				schema = "IP-CIDR6"
-				pattern = ip.String() + "/128"
-			}
 		}
 		rule := kone.RuleConfig{ID: "rule-health-" + strconv.FormatUint(entry.ID, 10) + "-" + strconv.Itoa(int(port)), Schema: schema, Pattern: pattern, Protocol: "tcp", Ports: []uint16{port}, Outbound: outbound, Source: "user"}
 		index := len(cfg.Rule)

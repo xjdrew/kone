@@ -72,6 +72,7 @@
     "common.resume": "Resume updates",
     "common.empty": "No records in this view",
     "common.noMatches": "No matching records. Adjust your filters.",
+    "common.selectRow": "Select {{name}}",
     "common.selectAll": "Select all visible rows",
     "common.selected": "{{count}} selected",
     "common.undo": "Undo this change",

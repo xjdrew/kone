@@ -639,6 +639,7 @@ test("@compat health combines ports and saves an outbound choice without a probe
     last: new Date().toISOString(),
     count: 2,
     suggestions: {},
+    temporary: {} as Record<string, string>,
     results: [
       {
         protocol: "tcp",
@@ -667,13 +668,14 @@ test("@compat health combines ports and saves an outbound choice without a probe
     if (body) {
       actions.push(body.action);
       if (body.action === "pin") {
+        expect(body.temporary).toEqual({ "443": "Local HTTP" });
         entry.status = "history";
         return route.fulfill({
           contentType: "application/json",
           body: JSON.stringify({ ...data.document, applied: true }),
         });
       }
-      if (body.action === "handled") entry.status = "history";
+      if (body.action === "rule_applied") entry.status = "history";
     }
     return route.fulfill({
       contentType: "application/json",
@@ -709,7 +711,7 @@ test("@compat health combines ports and saves an outbound choice without a probe
   await pattern.fill("google.com");
 
   await editor.getByRole("button", { name: "Local HTTP", exact: true }).click();
-  await expect.poll(() => actions).toEqual(["handled"]);
+  await expect.poll(() => actions).toEqual(["rule_applied"]);
   expect(data.document.config.rules[0]).toMatchObject({
     type: "DOMAIN-SUFFIX",
     pattern: "google.com",
@@ -735,6 +737,13 @@ test("@compat health combines ports and saves an outbound choice without a probe
 
   await health.getByRole("button", { name: "History", exact: true }).click();
   await expect(health.getByRole("button", { name: "www.google.com", exact: true })).toBeVisible();
+  entry.status = "adjusted";
+  entry.temporary = { "443": "Local HTTP" };
+  await health.getByRole("button", { name: "Automatically adjusted", exact: true }).click();
+  await expect(health.getByText("TCP/443 → Local HTTP")).toBeVisible();
+  await health.getByRole("button", { name: "Pin as manual rule" }).click();
+  await expect.poll(() => actions).toEqual(["rule_applied", "pin"]);
+  entry.status = "attention";
   data.document.config.policy = { "rule-version": 1 };
   data.state.data_state = "paused";
   data.state.state = "paused";
@@ -747,6 +756,12 @@ test("@compat health combines ports and saves an outbound choice without a probe
   await auto.check();
   await expect.poll(() => data.document.config.policy?.smart?.["auto-enabled"]).toBe(true);
 
+  await health.getByRole("button", { name: "Choose outbound", exact: true }).click();
+  await editor.getByRole("button", { name: "direct", exact: true }).click();
+  await expect.poll(() => data.document.config.rules[0]!.outbound).toBe("direct");
+  await expect(editor).toHaveCount(0);
+  await expect(health.getByRole("button", { name: "www.google.com", exact: true })).toBeVisible();
+  expect(actions).toEqual(["rule_applied", "pin"]);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -1026,4 +1041,44 @@ test("@compat IPv6 subnet settings accept network CIDRs and show the TUN gateway
   await subnet.fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => data.document.config.core["ipv6-network"]).toBe("");
+});
+
+test("@compat shift ranges follow visible rules and change outbounds in one save", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  const cfg = data.document.config;
+  cfg.outbounds.push(...["West", "East"].map((name) => ({ ...cfg.outbounds[0]!, name, id: name })));
+  cfg.rules.splice(
+    1,
+    0,
+    ...["a.example", "b.example"].map((pattern) => ({ ...cfg.rules[0]!, pattern, id: pattern })),
+  );
+  await page.goto("/#/outbounds");
+  await page.getByRole("checkbox", { name: "Select Local HTTP", exact: true }).click();
+  await page
+    .getByRole("checkbox", { name: "Select East", exact: true })
+    .click({ modifiers: ["Shift"] });
+  await expect(page.getByText("3 selected", { exact: true })).toBeVisible();
+  await page.locator(".toolbar").getByRole("button", { name: "Disable", exact: true }).click();
+  await expect
+    .poll(() => data.document.config.outbounds.every((o) => o.enabled === false))
+    .toBe(true);
+  expect(data.document.version).toBe(8);
+  await expect(page.getByText("3 selected", { exact: true })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Select all visible rows" }).check();
+  await page.locator(".toolbar").getByRole("button", { name: "Enable", exact: true }).click();
+  await expect.poll(() => data.document.config.outbounds.every((o) => o.enabled)).toBe(true);
+  await page.getByRole("link", { name: "Proxy rules", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Edit google.com", exact: true }).click();
+  await page
+    .getByRole("checkbox", { name: "Edit b.example", exact: true })
+    .click({ modifiers: ["Shift"] });
+  await expect(page.getByText("3 selected", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox").fill("a.example");
+  await expect(page.getByText("3 selected", { exact: true })).toHaveCount(0);
+  await page.getByRole("searchbox").fill("");
+  await expect(
+    page.getByRole("checkbox", { name: "Edit google.com", exact: true }),
+  ).not.toBeChecked();
 });

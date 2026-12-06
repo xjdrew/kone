@@ -100,7 +100,7 @@ export async function fixture(page: Page, options: { readonly?: boolean; remote?
         inbound: input.inbound,
       };
       data.state.saved_version = data.document.version;
-      return respond(data.document);
+      return respond({ ...data.document, applied: data.state.data_state === "running" });
     }
     if (path === "/policy" && method === "GET")
       return respond({

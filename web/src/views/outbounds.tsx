@@ -1,3 +1,4 @@
+import { useRowSelection } from "../row-selection";
 import { newID } from "../browser";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -49,6 +50,30 @@ export function OutboundsView() {
       query.state.data?.statuses.some((status) => status.status === "testing") ? 1000 : 5000,
   });
   const outbounds = context.document?.config.outbounds || [];
+  const { selected, selectRow, selectAll } = useRowSelection(String(context.document?.version));
+  const orderedIDs = outbounds.map((o) => o.id);
+  const selectedNames = new Set(outbounds.filter((o) => selected.has(o.id)).map((o) => o.name));
+  const docReferenceCount =
+    context.document?.config.rules.filter((r) => selectedNames.has(r.outbound)).length ?? 0;
+  const [saving, setSaving] = useState(false);
+  const preferredID = context.document?.config.policy?.["preferred-proxy-id"];
+  async function setEnabled(ids: Set<string>, enabled: boolean) {
+    const doc = context.document;
+    if (!context.admin || !doc || saving || (!enabled && !!preferredID && ids.has(preferredID)))
+      return;
+    setSaving(true);
+    setError(null);
+    try {
+      await context.save(doc, {
+        ...doc.config,
+        outbounds: outbounds.map((o) => (ids.has(o.id) ? { ...o, enabled } : o)),
+      });
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setSaving(false);
+    }
+  }
   async function test(outbound: Outbound) {
     if (!context.document) return;
     setError(null);
@@ -95,7 +120,41 @@ export function OutboundsView() {
         </div>
       </header>
       <div className="toolbar">
-        <span className="muted">{t("outbounds.autoSummary")}</span>
+        {selected.size > 0 ? (
+          <>
+            <span>{t("common.selected", { count: selected.size })}</span>
+            <Button
+              disabled={
+                saving ||
+                !context.admin ||
+                !outbounds.some((o) => selected.has(o.id) && o.enabled === false)
+              }
+              onClick={() => void setEnabled(selected, true)}
+            >
+              {t("outbounds.enable")}
+            </Button>
+            <Button
+              disabled={
+                saving ||
+                !context.admin ||
+                selected.has(preferredID ?? "") ||
+                !outbounds.some((o) => selected.has(o.id) && o.enabled !== false)
+              }
+              onClick={() => void setEnabled(selected, false)}
+            >
+              {t("outbounds.disable")}
+            </Button>
+            <Button tone="quiet" onClick={() => selectAll([])}>
+              {t("common.cancel")}
+            </Button>
+            {selected.has(preferredID ?? "") && <small>{t("smart.preferredInUse")}</small>}
+            {docReferenceCount > 0 && (
+              <small>{t("rules.reference", { count: docReferenceCount })}</small>
+            )}
+          </>
+        ) : (
+          <span className="muted">{t("outbounds.autoSummary")}</span>
+        )}
         <span className="spacer" />
         <Button
           tone="primary"
@@ -118,6 +177,15 @@ export function OutboundsView() {
         <table className="dataTable">
           <thead>
             <tr>
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label={t("common.selectAll")}
+                  disabled={!context.admin || saving || !outbounds.length}
+                  checked={outbounds.length > 0 && selected.size === outbounds.length}
+                  onChange={(event) => selectAll(event.target.checked ? orderedIDs : [])}
+                />
+              </th>
               <th>{t("common.name")}</th>
               <th>{t("outbounds.endpoint")}</th>
               <th>{t("outbounds.udpFallback")}</th>
@@ -138,6 +206,15 @@ export function OutboundsView() {
               const endpoint = fields(outbound.url);
               return (
                 <tr key={outbound.id}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={t("common.selectRow", { name: outbound.name })}
+                      disabled={!context.admin || saving}
+                      checked={selected.has(outbound.id)}
+                      onChange={(event) => selectRow(outbound.id, orderedIDs, event)}
+                    />
+                  </td>
                   <td>
                     <button
                       className="textButton"
@@ -203,22 +280,11 @@ export function OutboundsView() {
                       </Button>
                       <Button
                         tone="quiet"
-                        disabled={!context.admin || preferred}
+                        disabled={!context.admin || saving || preferred}
                         title={t(preferred ? "smart.preferredInUse" : "outbounds.disableHint")}
-                        onClick={() => {
-                          const doc = context.document!;
-                          setError(null);
-                          void context
-                            .save(doc, {
-                              ...doc.config,
-                              outbounds: doc.config.outbounds.map((item) =>
-                                item.id === outbound.id
-                                  ? { ...item, enabled: outbound.enabled === false }
-                                  : item,
-                              ),
-                            })
-                            .catch(setError);
-                        }}
+                        onClick={() =>
+                          void setEnabled(new Set([outbound.id]), outbound.enabled === false)
+                        }
                       >
                         {t(outbound.enabled === false ? "outbounds.enable" : "outbounds.disable")}
                       </Button>

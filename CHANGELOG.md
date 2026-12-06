@@ -1,3 +1,13 @@
+# 2026/12/06
+
+## Features
+
+- Pin a verified temporary outbound with its exact target and TCP ports, and range-select rules or outbounds for bulk edits.
+
+## Bugfixes
+
+- Keep unresolved health incidents visible after a paused rule save or recovery of an unrelated business port.
+
 # 2026/11/15
 
 ## Bugfixes

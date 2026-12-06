@@ -28,7 +28,7 @@ func (e *healthMemoryEngine) HealthAction(a kone.HealthAction) (kone.HealthIncid
 	rows, _ := e.ledger.Filtered(0, 100, "", a.Domain)
 	for _, row := range rows {
 		if row.Domain == a.Domain && row.Generation == a.Generation {
-			if a.Action == "handled" {
+			if a.Action == "handled" || a.Action == "rule_applied" {
 				return row, e.ledger.Resolve(a.Domain, a.Scope, a.Generation, "user", time.Now())
 			}
 			row.Suggestions = e.suggestions
@@ -93,6 +93,18 @@ func TestHealthRulePinDoesNotDuplicateOrOverwriteExactConflict(t *testing.T) {
 	_, err := healthRuleSave(doc, kone.HealthIncident{Domain: "x.com", Suggestions: map[uint16]string{443: "office"}})
 	require.Error(t, err)
 	save, err := healthRuleSave(doc, kone.HealthIncident{Domain: "x.com", Suggestions: map[uint16]string{443: "direct"}})
+	require.NoError(t, err)
+	require.Len(t, save.Config["rules"], 2)
+}
+
+func TestIPHealthPinKeepsExistingPermanentRule(t *testing.T) {
+	cfg := kone.DefaultConfig()
+	cfg.Core.IPv6Network = "fd00::1/64"
+	cfg.Outbounds = []kone.OutboundConfig{{Name: "office", URL: "http://127.0.0.1:7078"}}
+	entry := kone.HealthIncident{Domain: "2001:db8::7", Suggestions: map[uint16]string{80: "office"}}
+	cfg.Rule = []kone.RuleConfig{{Schema: "IP-CIDR6", Pattern: "2001:db8::7/128", Protocol: "tcp", Ports: []uint16{80}, Outbound: "office"}, {Schema: "FINAL", Outbound: "direct"}}
+	require.NoError(t, cfg.Validate())
+	save, err := healthRuleSave(Document{Version: 3, Config: cfg}, entry)
 	require.NoError(t, err)
 	require.Len(t, save.Config["rules"], 2)
 }

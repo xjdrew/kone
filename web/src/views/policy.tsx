@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useRowSelection } from "../row-selection";
 import { newID } from "../browser";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -374,7 +375,9 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
   const { t } = useTranslation();
   const context = useConsole();
   const [search, setSearch] = useWorkspaceState("rules.search", "");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { selected, selectRow, selectAll } = useRowSelection(
+    `${context.document?.version}:${search}`,
+  );
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [simulate, setSimulate] = useState(false);
@@ -388,13 +391,21 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
   const visible = rules.filter((rule) =>
     `${rule.type} ${rule.pattern} ${rule.outbound}`.toLowerCase().includes(search.toLowerCase()),
   );
+  const orderedIDs = (
+    layered
+      ? [
+          ...visible.filter((r) => rulePool(r) === "domain"),
+          ...visible.filter((r) => rulePool(r) === "ip"),
+        ]
+      : visible
+  ).map((rule) => rule.id);
   const final = doc.config.rules.find((rule) => rule.type === "FINAL");
   async function save(config: Config) {
     setBusy(true);
     setError(null);
     try {
       await context.save(doc!, config);
-      setSelected(new Set());
+      selectAll([]);
     } catch (caught) {
       setError(caught);
     } finally {
@@ -450,6 +461,7 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
           <span>{t("common.selected", { count: selected.size })}</span>
           <OutboundSelect
             value=""
+            disabled={busy || !context.admin}
             onChange={(outbound) => {
               void save({
                 ...doc.config,
@@ -462,7 +474,7 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
           <Button tone="danger" disabled={busy} onClick={() => remove(selected)}>
             {t("common.delete")}
           </Button>
-          <Button tone="quiet" onClick={() => setSelected(new Set())}>
+          <Button tone="quiet" onClick={() => selectAll([])}>
             {t("common.cancel")}
           </Button>
         </div>
@@ -477,11 +489,7 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
                   aria-label={t("common.selectAll")}
                   disabled={!context.admin}
                   checked={visible.length > 0 && visible.every((rule) => selected.has(rule.id))}
-                  onChange={(event) =>
-                    setSelected(
-                      event.target.checked ? new Set(visible.map((rule) => rule.id)) : new Set(),
-                    )
-                  }
+                  onChange={(event) => selectAll(event.target.checked ? orderedIDs : [])}
                 />
               </th>
               <th>#</th>
@@ -512,14 +520,7 @@ function RulesView({ onPolicy }: { onPolicy: () => void }) {
                         disabled={!context.admin}
                         aria-label={`${t("common.edit")} ${rule.pattern}`}
                         checked={selected.has(rule.id)}
-                        onChange={(event) =>
-                          setSelected((previous) => {
-                            const next = new Set(previous);
-                            if (event.target.checked) next.add(rule.id);
-                            else next.delete(rule.id);
-                            return next;
-                          })
-                        }
+                        onChange={(event) => selectRow(rule.id, orderedIDs, event)}
                       />
                     </td>
                     <td className="muted mono">{peers(rule).indexOf(rule) + 1}</td>

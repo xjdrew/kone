@@ -8,6 +8,7 @@ import { Button, ErrorNotice, Toggle } from "../components/ui";
 import { selectTargetOutbound, timestamp } from "../domain";
 import styles from "./connection-health.module.css";
 import { TargetOutbound } from "./target-outbound";
+import type { Document } from "../model";
 import type { RuleMatch } from "../target-rule";
 interface Result {
   dns_code?: string;
@@ -100,16 +101,18 @@ export function ConnectionHealth() {
     setBusy(true);
     setError(undefined);
     try {
-      await request("/connection-health", {
+      const result = await request<Document>("/connection-health", {
         method: "POST",
         body: {
           action: kind,
+          ...(kind === "pin" ? { temporary: e.temporary } : {}),
           domain: e.domain,
           scope: e.scope,
           generation: e.generation,
           version: doc.version,
         },
       });
+      if (kind === "pin") await context.saved(doc, result, true);
       await query.refetch();
       if (kind !== "recheck") {
         region.current?.querySelector<HTMLButtonElement>('[role="toolbar"] button')?.focus();
@@ -127,11 +130,11 @@ export function ConnectionHealth() {
     setError(undefined);
     try {
       const result = await context.save(doc, selectTargetOutbound(doc.config, match, outbound));
-      if (!result.apply_error) {
+      if (result.applied && !result.apply_error) {
         await request("/connection-health", {
           method: "POST",
           body: {
-            action: "handled",
+            action: "rule_applied",
             domain: e.domain,
             scope: e.scope,
             generation: e.generation,
@@ -289,7 +292,9 @@ export function ConnectionHealth() {
                 dns?.status === "answered"
                   ? "NOERROR"
                   : (dns?.dns_code ?? [...results].reverse().find((r) => r.dns_code)?.dns_code);
-              const suggestions = Object.entries(e.suggestions ?? {});
+              const temporary = Object.entries(e.temporary ?? {});
+              const suggestions =
+                e.status === "adjusted" ? temporary : Object.entries(e.suggestions ?? {});
 
               return (
                 <Fragment key={e.id}>
@@ -359,6 +364,14 @@ export function ConnectionHealth() {
                         >
                           {t("health.recheck")}
                         </Button>
+                        {e.status === "adjusted" && temporary.length > 0 && (
+                          <Button
+                            disabled={busy || !running || !context.admin}
+                            onClick={() => action("pin", e)}
+                          >
+                            {t("health.pin")}
+                          </Button>
+                        )}
                         <Button
                           aria-expanded={editing === e.id}
                           aria-controls={`health-rule-${e.id}`}
